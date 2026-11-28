@@ -89,6 +89,8 @@
         </div>
       </div>
 
+      <div id="viz-now" class="visualizer__now mono"></div>
+
       <div class="visualizer__grid">
         <div class="visualizer__code" id="viz-code">
           {% spaceless %}
@@ -104,7 +106,7 @@
             <div id="viz-structure"></div>
           </div>
           <div class="visualizer__panel">
-            <div class="visualizer__panel-label mono">variables</div>
+            <div id="viz-vars-label" class="visualizer__panel-label mono">variables</div>
             <div id="viz-vars" class="visualizer__vars"></div>
           </div>
           <div class="visualizer__panel">
@@ -150,6 +152,8 @@
   const codeLines = document.querySelectorAll("#viz-code .visualizer__line");
   const structureEl = document.getElementById("viz-structure");
   const varsEl = document.getElementById("viz-vars");
+  const varsLabelEl = document.getElementById("viz-vars-label");
+  const nowEl = document.getElementById("viz-now");
   const consoleEl = document.getElementById("viz-console");
   const progressEl = document.getElementById("viz-progress");
   const prevBtn = document.getElementById("viz-prev");
@@ -163,27 +167,58 @@
     });
   }
 
-  function renderVariables(step) {
-    varsEl.innerHTML = "";
-    const entries = Object.entries(step.variables || {});
-    if (!entries.length) {
-      varsEl.innerHTML = '<p class="profile__hint">No local variables at this step.</p>';
-      return;
-    }
-    entries.forEach(([key, value]) => {
-      const row = document.createElement("div");
-      row.className = "stat-row";
-      row.innerHTML = `<span>${key}</span><span class="mono">${JSON.stringify(value)}</span>`;
-      varsEl.appendChild(row);
-    });
-  }
-
-  function fmt(v) {
+  // Python-style display of a stored value. Nodes arrive as {"__ptr__": value, "cls": name},
+  // other student objects as {"__obj__": "text"}.
+  function fmtVar(v) {
     if (v === null || v === undefined) return "None";
     if (v === true) return "True";
     if (v === false) return "False";
-    if (typeof v === "object") return JSON.stringify(v);
+    if (typeof v === "string") return "'" + v + "'";
+    if (Array.isArray(v)) return "[" + v.map(fmtVar).join(", ") + "]";
+    if (typeof v === "object") {
+      if ("__ptr__" in v) return "\u2192 " + v.cls + "(" + fmtVar(v.__ptr__) + ")";
+      if ("__obj__" in v) return v.__obj__;
+      return "{" + Object.entries(v).map(([k, x]) => "'" + k + "': " + fmtVar(x)).join(", ") + "}";
+    }
     return String(v);
+  }
+
+  function renderNow(step) {
+    const lineEl = codeLines[step.line_number - 1];
+    const textEl = lineEl ? lineEl.querySelector(".visualizer__line-text") : null;
+    const text = textEl ? textEl.textContent.trim() : "";
+    nowEl.textContent = "after line " + step.line_number + (text ? ":  " + text : "");
+  }
+
+  function renderVariables(step) {
+    varsEl.innerHTML = "";
+    const vars = step.variables || {};
+    const frame = vars.__frame__;
+    varsLabelEl.textContent = frame ? "variables \u00b7 " + frame : "variables";
+
+    // highlight what changed since the previous step, but only inside the same scope
+    const prev = index > 0 ? steps[index - 1] : null;
+    const prevVars = prev && prev.variables && prev.variables.__frame__ === frame ? prev.variables : null;
+
+    const entries = Object.entries(vars).filter(([key]) => key !== "__frame__");
+    if (!entries.length) {
+      varsEl.innerHTML = '<p class="profile__hint">No variables in this scope yet.</p>';
+      return;
+    }
+    entries.forEach(([key, value]) => {
+      const changed = prevVars && (!(key in prevVars) || JSON.stringify(prevVars[key]) !== JSON.stringify(value));
+      const row = document.createElement("div");
+      row.className = "var-row" + (changed ? " var-row--changed" : "");
+      const name = document.createElement("span");
+      name.className = "var-row__name";
+      name.textContent = key;
+      const val = document.createElement("span");
+      val.className = "var-row__val mono";
+      val.textContent = fmtVar(value);
+      row.appendChild(name);
+      row.appendChild(val);
+      varsEl.appendChild(row);
+    });
   }
 
   function renderStructure(step) {
@@ -225,7 +260,7 @@
       wrap.className = "visualizer__cell-wrap";
       const cell = document.createElement("div");
       cell.className = "visualizer__cell" + (pointers[idx] ? " visualizer__cell--active" : "");
-      cell.textContent = val;
+      cell.textContent = (val !== null && typeof val === "object") ? fmtVar(val) : val;
       wrap.appendChild(cell);
       const ptr = document.createElement("div");
       ptr.className = "mono visualizer__pointer-label";
@@ -239,7 +274,7 @@
   function renderLinkedList(varName, ll) {
     const label = document.createElement("div");
     label.className = "mono visualizer__structure-label";
-    label.textContent = varName;
+    label.textContent = "linked list \u00b7 " + varName;
     structureEl.appendChild(label);
 
     function arrow() {
@@ -261,7 +296,7 @@
         box.className = "ll-node" + (node.ptrs.length ? " ll-node--active" : "");
         const val = document.createElement("span");
         val.className = "ll-node__val";
-        val.textContent = fmt(node.v);
+        val.textContent = fmtVar(node.v);
         const nxt = document.createElement("span");
         nxt.className = "ll-node__next";
         nxt.textContent = "\u2022";
@@ -300,9 +335,14 @@
     if (ll.null_ptrs && ll.null_ptrs.length) {
       const nulls = document.createElement("div");
       nulls.className = "ll-nulls mono";
-      nulls.textContent = "None: " + ll.null_ptrs.join(", ");
+      nulls.textContent = ll.null_ptrs.map(n => n + " = None").join("   ");
       structureEl.appendChild(nulls);
     }
+
+    const legend = document.createElement("div");
+    legend.className = "ll-legend";
+    legend.textContent = "orange box = a variable points at this node  \u00b7  \u2022 = its next link";
+    structureEl.appendChild(legend);
   }
 
   function renderConsole(uptoIndex) {
@@ -317,6 +357,7 @@
   function render() {
     const step = steps[index];
     renderLine(step);
+    renderNow(step);
     renderVariables(step);
     renderStructure(step);
     renderConsole(index);
