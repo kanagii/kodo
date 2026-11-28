@@ -57,6 +57,27 @@ class Node:
         return f"Node({self.value!r})"
 
 
+def _is_user_instance(obj):
+    return (
+        obj is not None
+        and not isinstance(obj, _NOT_NODES)
+        and isinstance(getattr(obj, "__dict__", None), dict)
+    )
+
+
+def _init_next_name(cls):
+    """If the class's __init__ mentions a next-like attribute, return its name.
+    Lets a half-built node (inside __init__, before self.next is set) already
+    count as a node."""
+    code = getattr(getattr(cls, "__init__", None), "__code__", None)
+    if code is None:
+        return None
+    for name in NEXT_ATTRS:
+        if name in code.co_names:
+            return name
+    return None
+
+
 def _next_attr(obj):
     """Name of the attribute that links to the next node, or None if obj
     isn't node-like (works for the provided Node and student-written ones)."""
@@ -65,6 +86,8 @@ def _next_attr(obj):
     for name in NEXT_ATTRS:
         if hasattr(obj, name):
             return name
+    if _is_user_instance(obj):
+        return _init_next_name(type(obj))
     return None
 
 
@@ -110,17 +133,47 @@ def _list_head(obj):
     return None, False
 
 
-def _json_safe(value):
+def _short(value):
+    text = repr(value)
+    return text if len(text) <= 40 else text[:37] + "..."
+
+
+def _object_text(obj):
+    """Readable one-liner for a student's object: ListNode(val=3, next=-> ListNode)."""
+    parts = []
+    for key, val in getattr(obj, "__dict__", {}).items():
+        if key.startswith("__"):
+            continue
+        if val is None or isinstance(val, (int, float, str, bool)):
+            shown = repr(val)
+        elif _next_attr(val) is not None:
+            shown = "\u2192 " + type(val).__name__
+        else:
+            shown = _short(val)
+        parts.append(f"{key}={shown}")
+    return f"{type(obj).__name__}({', '.join(parts)})"
+
+
+def _json_safe(value, depth=0):
+    """JSON-friendly copy of a value. Nodes become {"__ptr__": value, "cls": name}
+    and other student objects become {"__obj__": "text"} so the page can show
+    them readably instead of a raw repr."""
     try:
         json.dumps(value)
         return value
     except (TypeError, ValueError):
-        if _next_attr(value) is not None:
-            return [_node_value(n) for n in _walk(value)]
-        head, is_wrapper = _list_head(value)
-        if is_wrapper:
-            return [_node_value(n) for n in _walk(head)]
+        pass
+    if depth > 4:
         return repr(value)
+    if _next_attr(value) is not None:
+        return {"__ptr__": _node_value(value), "cls": type(value).__name__}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(v, depth + 1) for v in value]
+    if isinstance(value, dict):
+        return {str(k): _json_safe(v, depth + 1) for k, v in value.items()}
+    if _is_user_instance(value):
+        return {"__obj__": _object_text(value)}
+    return repr(value)
 
 
 def _hidden(value):
@@ -253,6 +306,17 @@ def _guess_structure_snapshot(frame_locals, stack_locals, previous=None):
     return previous
 
 
+def _frame_label(frame):
+    """'top level', 'class ListNode' or 'ListNode.__init__()' -- shown above the
+    variables panel so it's clear which scope the variables belong to."""
+    code = frame.f_code
+    if code.co_name == "<module>":
+        return "top level"
+    if not code.co_flags & 0x01:  # CO_OPTIMIZED is set for functions, not class bodies
+        return "class " + code.co_name
+    return getattr(code, "co_qualname", code.co_name) + "()"
+
+
 def run_traced_code(source_code):
     """
     Runs source_code and returns (steps, error_message).
@@ -287,7 +351,8 @@ def run_traced_code(source_code):
                 last_linked[0] = structure
             steps.append({
                 "line_number": line,
-                "variables": _snapshot_variables(frame.f_locals),
+                "variables": {**_snapshot_variables(frame.f_locals),
+                              "__frame__": _frame_label(frame)},
                 "structure": structure,
                 "output": output_text,
             })
