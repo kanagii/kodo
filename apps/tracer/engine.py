@@ -215,17 +215,42 @@ def _linked_list_snapshot(locals_dict):
     return label, {"kind": "linked_list", "chains": chains, "null_ptrs": null_ptrs}
 
 
-def _guess_structure_snapshot(locals_dict):
-    linked = _linked_list_snapshot(locals_dict)
-    if linked is not None:
-        label, snapshot = linked
-        return {label: snapshot}
+def _stack_locals(frame):
+    """Locals of the running frame merged with those of every caller inside
+    the traced snippet (outermost first, inner frames win on a name clash).
+    This keeps a list visible while execution is inside a helper such as a
+    node's __init__, instead of the diagram blinking in and out."""
+    chain = []
+    while frame is not None and frame.f_code.co_filename == TRACE_FILENAME:
+        chain.append(frame)
+        frame = frame.f_back
+    merged = {}
+    for f in reversed(chain):
+        merged.update(dict(f.f_locals))
+    return merged
+
+
+def _array_snapshot(locals_dict):
     for key, value in locals_dict.items():
         if key.startswith("__"):
             continue
         if isinstance(value, (list, tuple)):
             return {key: _json_safe(value)}
     return None
+
+
+def _guess_structure_snapshot(frame_locals, stack_locals, previous=None):
+    """Linked list (looked for across the whole call stack) wins; otherwise an
+    array in the running frame; otherwise keep showing the last linked list
+    so the panel doesn't go blank between frames."""
+    linked = _linked_list_snapshot(stack_locals)
+    if linked is not None:
+        label, snapshot = linked
+        return {label: snapshot}
+    array = _array_snapshot(frame_locals)
+    if array is not None:
+        return array
+    return previous
 
 
 def run_traced_code(source_code):
@@ -239,6 +264,7 @@ def run_traced_code(source_code):
     pending = {}        # id(frame) -> line number whose post-state we're waiting to capture
     output_buffer = []  # text printed since the last flush, across all frames
     output_total_len = [0]  # mutable counter (list so the closure below can update it)
+    last_linked = [None]    # most recent linked-list snapshot, reused when a frame has none
 
     def captured_print(*args, **kwargs):
         sep = kwargs.get("sep", " ")
@@ -254,10 +280,15 @@ def run_traced_code(source_code):
         if line is not None:
             output_text = "".join(output_buffer)
             output_buffer.clear()
+            structure = _guess_structure_snapshot(
+                frame.f_locals, _stack_locals(frame), last_linked[0]
+            )
+            if structure and isinstance(next(iter(structure.values())), dict):
+                last_linked[0] = structure
             steps.append({
                 "line_number": line,
                 "variables": _snapshot_variables(frame.f_locals),
-                "structure": _guess_structure_snapshot(frame.f_locals),
+                "structure": structure,
                 "output": output_text,
             })
 
@@ -278,7 +309,7 @@ def run_traced_code(source_code):
     # One shared namespace (not separate globals/locals) so functions and
     # classes defined in the snippet can see each other, e.g. a student's own
     # Node used inside their own append() function.
-    exec_globals = {"__builtins__": safe_builtins, "__name__": "__kodo__", "Node": Node}
+    exec_globals = {"__builtins__": safe_builtins, "__name__": "__main__", "Node": Node}
 
     def trace_calls(frame, event, arg):
         if frame.f_code.co_filename != TRACE_FILENAME:
