@@ -708,3 +708,54 @@
   color: var(--text-faint);
   margin-top: 4px;
 }
+
+/* ==========================================================================
+   Visualizer: "now running" strip, readable variable rows, legend
+   ========================================================================== */
+
+.visualizer__now {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 9px 12px;
+  margin-bottom: 16px;
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.var-row {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding: 10px 0 10px 8px;
+  border-top: 1px solid var(--border);
+  border-left: 2px solid transparent;
+  font-size: 14px;
+}
+
+.var-row:first-child { border-top: none; padding-top: 0; }
+
+.var-row__name {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.var-row__val {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: right;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.var-row--changed { border-left-color: var(--accent); }
+.var-row--changed .var-row__val { color: var(--accent); }
+
+.ll-legend {
+  margin-top: 12px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
