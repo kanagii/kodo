@@ -287,7 +287,10 @@
   let speedMs = 700;
 
   const codeLines = document.querySelectorAll("#viz-code .visualizer__line");
-  const structureEl = document.getElementById("viz-structure");
+  const structureRoot = document.getElementById("viz-structure");
+  // the box the draw functions below append to: one per structure in a step
+  let structureEl = structureRoot;
+  let currentLabel = null;   // which structure is being drawn, for push/pop captions
   const varsEl = document.getElementById("viz-vars");
   const varsLabelEl = document.getElementById("viz-vars-label");
   const nowEl = document.getElementById("viz-now");
@@ -368,14 +371,35 @@
     });
   }
 
+  // A step can hold several structures (bh.back_stack and bh.forward_stack):
+  // each is drawn in its own box, in the order the engine found them.
   function renderStructure(step) {
-    structureEl.innerHTML = "";
+    structureRoot.innerHTML = "";
     if (!step.structure) {
-      structureEl.innerHTML = '<p class="profile__hint">No data structure detected at this step.</p>';
+      structureRoot.innerHTML = '<p class="profile__hint">No data structure detected at this step.</p>';
       return;
     }
-    const [varName, value] = Object.entries(step.structure)[0];
+    const entries = Object.entries(step.structure);
+    entries.forEach(([varName, value]) => {
+      const box = el("div", "viz-structure-item");
+      structureRoot.appendChild(box);
+      structureEl = box;
+      currentLabel = varName;
+      try {
+        renderOne(varName, value);
+      } finally {
+        structureEl = structureRoot;
+        currentLabel = null;
+      }
+    });
+  }
+
+  function renderOne(varName, value) {
     if (value && !Array.isArray(value) && value.kind === "linked_list") {
+      if (value.loose) {
+        renderLinkedList(varName, value, "other nodes \u00b7 not in any " + (dataStructure || "structure") + " yet");
+        return;
+      }
       const hasPtr = names => value.chains.some(c => c.nodes.some(n => n.ptrs.some(isPtr(names)))) ||
         value.null_ptrs.some(isPtr(names));
       // the dropdown decides first; without it, the pointer names do
@@ -385,11 +409,16 @@
       if (isQueue) renderLinkedQueue(varName, value);
       else if (isStack) renderLinkedStack(varName, value);
       else renderLinkedList(varName, value);
-    } else if (Array.isArray(value) && (dataStructure === "queue" ||
-               (dataStructure !== "stack" && looksLikeQueue(varName)))) {
-      renderQueue(varName, value);
-    } else if (Array.isArray(value) && (dataStructure === "stack" || /stack/i.test(varName))) {
-      renderStack(varName, value);
+    } else if (Array.isArray(value)) {
+      // a name that says what it is wins (in_stack / out_stack inside a
+      // queue built from two stacks), then the dropdown
+      const short = varName.split(".").pop();
+      const named = /stack/i.test(short) ? "stack" : looksLikeQueue(short) ? "queue" : "";
+      const kind = named || (dataStructure === "queue" || dataStructure === "stack" ? dataStructure
+        : /stack/i.test(varName) ? "stack" : looksLikeQueue(varName) ? "queue" : "");
+      if (kind === "queue") renderQueue(varName, value);
+      else if (kind === "stack") renderStack(varName, value);
+      else renderArray(varName, value);
     } else {
       renderArray(varName, value);
     }
@@ -410,7 +439,9 @@
     if (index === 0) return null;
     const s = steps[index - 1].structure;
     if (!s) return null;
-    const v = Object.values(s)[0];
+    // the same structure one step back (by name when a step has several)
+    const v = currentLabel !== null && currentLabel in s ? s[currentLabel]
+      : Object.keys(s).length === 1 ? Object.values(s)[0] : null;
     return Array.isArray(v) ? v : null;
   }
 
@@ -721,10 +752,10 @@
     structureEl.appendChild(row);
   }
 
-  function renderLinkedList(varName, ll) {
+  function renderLinkedList(varName, ll, title) {
     const label = document.createElement("div");
     label.className = "mono visualizer__structure-label";
-    label.textContent = "linked list \u00b7 " + varName;
+    label.textContent = title || "linked list \u00b7 " + varName;
     structureEl.appendChild(label);
 
     function arrow() {
@@ -969,4 +1000,4 @@
 })();
 </script>
 
-{% endblock %}
+{% endblock %}
