@@ -1622,3 +1622,19 @@
   .codebox-theme__current { max-width: 120px; }
   .codebox-theme__menu { width: min(260px, calc(100vw - 48px)); }
 }
+
+
+/* ==========================================================================
+   Several structures in one step (bh.back_stack, bh.forward_stack)
+   ========================================================================== */
+
+.viz-structure-item + .viz-structure-item {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+}
+
+/* long values ('stackoverflow.com') widen the node instead of spilling out
+   of it when the pointer labels beside it need room too */
+.ll-node { flex-shrink: 0; }
+.ll-node__val { white-space: nowrap; }
