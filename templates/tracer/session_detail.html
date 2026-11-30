@@ -25,6 +25,21 @@
         <div class="form-error" style="margin-top: 16px;">{{ session.error_message }}</div>
       {% endif %}
 
+      {% if uncalled_hint %}
+        <div class="trace-hint">
+          <span class="trace-hint__tag mono">nothing ran</span>
+          <span class="trace-hint__text">{{ uncalled_hint }}</span>
+        </div>
+      {% endif %}
+
+      {% if driver %}
+        <details class="trace-driver">
+          <summary class="trace-driver__summary mono">Kodo ran this for you after your code</summary>
+          <pre class="trace-driver__code mono">{{ driver }}</pre>
+          <p class="trace-driver__note">These lines aren't traced. The steps below are your code running as Kodo called it.</p>
+        </details>
+      {% endif %}
+
       <div class="trace-summary__stats">
         <div class="trace-summary__stat">
           <span class="trace-summary__stat-value mono">{{ session.operation_count }}</span>
@@ -70,6 +85,20 @@
           <span class="badge badge--active">{{ session.code.get_data_structure_display }}</span>
         </div>
       </div>
+
+      {% if complexity_notes %}
+      <div class="complexity-why">
+        <div class="complexity-why__row">
+          <span class="complexity-why__tag mono">time {{ complexity_notes.time|default:"—" }}</span>
+          <span class="complexity-why__text">{{ complexity_notes.time_why }}</span>
+        </div>
+        <div class="complexity-why__row">
+          <span class="complexity-why__tag mono">space {{ complexity_notes.space|default:"—" }}</span>
+          <span class="complexity-why__text">{{ complexity_notes.space_why }}</span>
+        </div>
+        <p class="complexity-why__note">Estimated from the shape of your code (loops, recursion, calls to your own functions), not by timing it. Trees are counted worst case, as if the tree were one long chain.</p>
+      </div>
+      {% endif %}
     </div>
 
     {% if steps %}
@@ -101,6 +130,12 @@
         </div>
 
         <div class="visualizer__panels">
+          <div class="viz-tabs" role="tablist">
+            <button type="button" id="viz-tab-live" class="viz-tab viz-tab--active" role="tab">Live view</button>
+            <button type="button" id="viz-tab-returns" class="viz-tab" role="tab">Returns (0)</button>
+          </div>
+
+          <div id="viz-live" class="visualizer__live">
           <div class="visualizer__panel">
             <div class="visualizer__panel-label mono">data structure</div>
             <div id="viz-structure"></div>
@@ -112,6 +147,12 @@
           <div class="visualizer__panel">
             <div class="visualizer__panel-label mono">console output</div>
             <pre id="viz-console" class="visualizer__console"></pre>
+          </div>
+          </div>
+
+          <div id="viz-returns" class="visualizer__panel" style="display: none;">
+            <div class="visualizer__panel-label mono">what functions return</div>
+            <div id="viz-returns-body"></div>
           </div>
         </div>
       </div>
@@ -138,6 +179,7 @@
 
 <script>
 (function () {
+  const dataStructure = "{{ session.code.data_structure|escapejs }}";
   const stepsEl = document.getElementById("viz-steps-data");
   if (!stepsEl) return;
 
@@ -154,6 +196,11 @@
   const varsEl = document.getElementById("viz-vars");
   const varsLabelEl = document.getElementById("viz-vars-label");
   const nowEl = document.getElementById("viz-now");
+  const liveEl = document.getElementById("viz-live");
+  const returnsPanel = document.getElementById("viz-returns");
+  const returnsEl = document.getElementById("viz-returns-body");
+  const tabLiveBtn = document.getElementById("viz-tab-live");
+  const tabReturnsBtn = document.getElementById("viz-tab-returns");
   const consoleEl = document.getElementById("viz-console");
   const progressEl = document.getElementById("viz-progress");
   const prevBtn = document.getElementById("viz-prev");
@@ -168,6 +215,7 @@
   }
 
   // Python-style display of a stored value. Nodes arrive as {"__ptr__": value, "cls": name},
+  // deques and queue.Queue objects as {"__seq__": "deque", "items": [...]},
   // other student objects as {"__obj__": "text"}.
   function fmtVar(v) {
     if (v === null || v === undefined) return "None";
@@ -178,6 +226,7 @@
     if (typeof v === "object") {
       if ("__ptr__" in v) return "\u2192 " + v.cls + "(" + fmtVar(v.__ptr__) + ")";
       if ("__obj__" in v) return v.__obj__;
+      if ("__seq__" in v) return v.__seq__ + "([" + (v.items || []).map(fmtVar).join(", ") + "])";
       return "{" + Object.entries(v).map(([k, x]) => "'" + k + "': " + fmtVar(x)).join(", ") + "}";
     }
     return String(v);
@@ -187,7 +236,10 @@
     const lineEl = codeLines[step.line_number - 1];
     const textEl = lineEl ? lineEl.querySelector(".visualizer__line-text") : null;
     const text = textEl ? textEl.textContent.trim() : "";
-    nowEl.textContent = "after line " + step.line_number + (text ? ":  " + text : "");
+    let line = "after line " + step.line_number + (text ? ":  " + text : "");
+    const ret = step.variables && step.variables.__return__;
+    if (ret) line += "    \u21A9 " + ret.fn + "() returned " + fmtVar(ret.value);
+    nowEl.textContent = line;
   }
 
   function renderVariables(step) {
@@ -200,7 +252,7 @@
     const prev = index > 0 ? steps[index - 1] : null;
     const prevVars = prev && prev.variables && prev.variables.__frame__ === frame ? prev.variables : null;
 
-    const entries = Object.entries(vars).filter(([key]) => key !== "__frame__");
+    const entries = Object.entries(vars).filter(([key]) => key !== "__frame__" && key !== "__return__");
     if (!entries.length) {
       varsEl.innerHTML = '<p class="profile__hint">No variables in this scope yet.</p>';
       return;
@@ -224,15 +276,318 @@
   function renderStructure(step) {
     structureEl.innerHTML = "";
     if (!step.structure) {
-      structureEl.innerHTML = '<p class="profile__hint">No array or linked list detected at this step.</p>';
+      structureEl.innerHTML = '<p class="profile__hint">No data structure detected at this step.</p>';
       return;
     }
     const [varName, value] = Object.entries(step.structure)[0];
     if (value && !Array.isArray(value) && value.kind === "linked_list") {
-      renderLinkedList(varName, value);
+      const hasPtr = names => value.chains.some(c => c.nodes.some(n => n.ptrs.some(isPtr(names)))) ||
+        value.null_ptrs.some(isPtr(names));
+      // the dropdown decides first; without it, the pointer names do
+      const isQueue = dataStructure === "queue" ||
+        (dataStructure !== "stack" && hasPtr(["front", "rear"]));
+      const isStack = !isQueue && (dataStructure === "stack" || hasPtr(["top"]));
+      if (isQueue) renderLinkedQueue(varName, value);
+      else if (isStack) renderLinkedStack(varName, value);
+      else renderLinkedList(varName, value);
+    } else if (Array.isArray(value) && (dataStructure === "queue" ||
+               (dataStructure !== "stack" && looksLikeQueue(varName)))) {
+      renderQueue(varName, value);
+    } else if (Array.isArray(value) && (dataStructure === "stack" || /stack/i.test(varName))) {
+      renderStack(varName, value);
     } else {
       renderArray(varName, value);
     }
+  }
+
+  // isPtr(["top"]) matches "top" and "s.top"; isPtr(["front", "rear"]) matches "q.front" ...
+  function isPtr(names) {
+    return p => names.includes(p.split(".").pop());
+  }
+
+  function looksLikeQueue(varName) {
+    return /queue/i.test(varName) || ["q", "dq", "que"].includes(varName.split(".").pop().toLowerCase());
+  }
+
+  // ---- stack drawing --------------------------------------------------
+  // The list from the step before this one, to work out what just happened.
+  function previousList() {
+    if (index === 0) return null;
+    const s = steps[index - 1].structure;
+    if (!s) return null;
+    const v = Object.values(s)[0];
+    return Array.isArray(v) ? v : null;
+  }
+
+  function stackAction(items) {
+    const prev = previousList();
+    if (!prev) return "";
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (items.length === prev.length + 1 && same(items.slice(0, -1), prev)) {
+      return "push " + fmtVar(items[items.length - 1]);
+    }
+    if (items.length === prev.length - 1 && same(prev.slice(0, -1), items)) {
+      return "pop \u2192 " + fmtVar(prev[prev.length - 1]);
+    }
+    return "";
+  }
+
+  function stackMeta(text) {
+    const meta = document.createElement("div");
+    meta.className = "stack-meta mono";
+    meta.textContent = text;
+    return meta;
+  }
+
+  function renderStack(varName, items) {
+    const label = document.createElement("div");
+    label.className = "mono visualizer__structure-label";
+    label.textContent = "stack \u00b7 " + varName;
+    structureEl.appendChild(label);
+
+    const stack = document.createElement("div");
+    stack.className = "stack";
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "stack-empty mono";
+      empty.textContent = "empty";
+      stack.appendChild(empty);
+    }
+    for (let i = items.length - 1; i >= 0; i--) {     // newest on top
+      const row = document.createElement("div");
+      row.className = "stack-row";
+      const pos = document.createElement("span");
+      pos.className = "stack-row__pos mono";
+      pos.textContent = String(i);
+      const box = document.createElement("div");
+      box.className = "stack-item mono" + (i === items.length - 1 ? " stack-item--top" : "");
+      box.textContent = fmtVar(items[i]);
+      row.appendChild(pos);
+      row.appendChild(box);
+      if (i === items.length - 1) {
+        const tag = document.createElement("span");
+        tag.className = "stack-tag mono";
+        tag.textContent = "\u2190 TOP";
+        row.appendChild(tag);
+      }
+      stack.appendChild(row);
+    }
+    const base = document.createElement("div");
+    base.className = "stack-base";
+    stack.appendChild(base);
+    structureEl.appendChild(stack);
+
+    const action = stackAction(items);
+    structureEl.appendChild(stackMeta("size " + items.length + (action ? "   \u00b7   " + action : "")));
+  }
+
+  // A stack built from nodes (top -> next -> next ...), drawn upright.
+  function renderLinkedStack(varName, ll) {
+    const label = document.createElement("div");
+    label.className = "mono visualizer__structure-label";
+    label.textContent = "stack \u00b7 " + varName;
+    structureEl.appendChild(label);
+
+    const isTopPtr = isPtr(["top"]);
+    let mainIdx = ll.chains.findIndex(c => c.nodes.some(n => n.ptrs.some(isTopPtr)));
+    // A node being built while top is still None (inside StackNode.__init__ on
+    // the first push) isn't on the stack yet: keep the stack empty and list it
+    // under "other nodes" instead of drawing it as TOP.
+    const topIsNone = ll.null_ptrs && ll.null_ptrs.some(isTopPtr);
+    if (mainIdx < 0 && ll.chains.length && !topIsNone) mainIdx = 0;
+
+    function column(chain, isMain) {
+      const col = document.createElement("div");
+      col.className = "stack stack--linked" + (isMain ? "" : " stack--detached");
+      chain.nodes.forEach((node, i) => {
+        if (i > 0) {
+          const down = document.createElement("div");
+          down.className = "llv-arrow mono";
+          down.textContent = "\u2193";
+          col.appendChild(down);
+        }
+        const row = document.createElement("div");
+        row.className = "llv-row";
+        const box = document.createElement("div");
+        box.className = "ll-node" + (node.ptrs.length ? " ll-node--active" : "");
+        const val = document.createElement("span");
+        val.className = "ll-node__val";
+        val.textContent = fmtVar(node.v);
+        const nxt = document.createElement("span");
+        nxt.className = "ll-node__next";
+        nxt.textContent = "\u2022";
+        box.appendChild(val);
+        box.appendChild(nxt);
+        row.appendChild(box);
+        if (isMain && i === 0) {
+          const tag = document.createElement("span");
+          tag.className = "stack-tag mono";
+          tag.textContent = "TOP";
+          row.appendChild(tag);
+        }
+        if (node.ptrs.length) {
+          const ptr = document.createElement("span");
+          ptr.className = "llv-ptr mono";
+          ptr.textContent = node.ptrs.join(", ");
+          row.appendChild(ptr);
+        }
+        col.appendChild(row);
+      });
+      const down = document.createElement("div");
+      down.className = "llv-arrow mono";
+      down.textContent = "\u2193";
+      col.appendChild(down);
+      const end = document.createElement("div");
+      end.className = chain.tail === "none" ? "ll-null mono" : "ll-note mono";
+      end.textContent = chain.tail === "shared" ? "points into the stack"
+        : chain.tail === "cycle" ? "\u21A9 back to node " + (chain.cycle_to + 1)
+        : chain.tail === "truncated" ? "\u2026 (continues)"
+        : "None (bottom)";
+      col.appendChild(end);
+      return col;
+    }
+
+    if (mainIdx < 0) {
+      const empty = document.createElement("div");
+      empty.className = "stack";
+      const box = document.createElement("div");
+      box.className = "stack-empty mono";
+      box.textContent = "empty";
+      empty.appendChild(box);
+      structureEl.appendChild(empty);
+    } else {
+      structureEl.appendChild(column(ll.chains[mainIdx], true));
+    }
+
+    const others = ll.chains.filter((_, i) => i !== mainIdx);
+    if (others.length) {
+      const title = document.createElement("div");
+      title.className = "ll-legend mono";
+      title.textContent = "other nodes (not reachable from top)";
+      structureEl.appendChild(title);
+      others.forEach(c => structureEl.appendChild(column(c, false)));
+    }
+
+    if (ll.null_ptrs && ll.null_ptrs.length) {
+      const nulls = document.createElement("div");
+      nulls.className = "ll-nulls mono";
+      nulls.textContent = ll.null_ptrs.map(n => n + " = None").join("   ");
+      structureEl.appendChild(nulls);
+    }
+    structureEl.appendChild(stackMeta("size " + (mainIdx < 0 ? 0 : ll.chains[mainIdx].nodes.length)));
+  }
+
+  // ---- queue drawing --------------------------------------------------
+  // What changed since the previous step, read from the list itself:
+  // [..] + x is an enqueue, dropping the first item a dequeue. The deque-only
+  // moves (appendleft, pop from the rear) get their own names.
+  function queueAction(items) {
+    const prev = previousList();
+    if (!prev) return "";
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    if (items.length === prev.length + 1 && same(items.slice(0, -1), prev)) {
+      return "enqueue " + fmtVar(items[items.length - 1]);
+    }
+    if (items.length === prev.length - 1 && same(prev.slice(1), items)) {
+      return "dequeue \u2192 " + fmtVar(prev[0]);
+    }
+    if (items.length === prev.length + 1 && same(items.slice(1), prev)) {
+      return "add at front " + fmtVar(items[0]);
+    }
+    if (items.length === prev.length - 1 && same(prev.slice(0, -1), items)) {
+      return "remove from rear \u2192 " + fmtVar(prev[prev.length - 1]);
+    }
+    return "";
+  }
+
+  function queueTag(text) {
+    return el("span", "queue-tag mono" + (text === "REAR" ? " queue-tag--rear" : ""), text);
+  }
+
+  // A list, deque or queue.Queue, drawn left to right: FRONT (next out) on the
+  // left, REAR (last in) on the right.
+  function renderQueue(varName, items) {
+    structureEl.appendChild(el("div", "mono visualizer__structure-label", "queue \u00b7 " + varName));
+
+    const row = el("div", "queue");
+    if (!items.length) {
+      row.appendChild(el("div", "stack-empty mono", "empty"));
+    }
+    items.forEach((item, i) => {
+      const wrap = el("div", "queue-slot");
+      const tags = el("div", "queue-slot__tags");
+      if (i === 0) tags.appendChild(queueTag("FRONT"));
+      if (i === items.length - 1) tags.appendChild(queueTag("REAR"));
+      wrap.appendChild(tags);
+      const end = i === 0 ? " queue-cell--front" : (i === items.length - 1 ? " queue-cell--rear" : "");
+      wrap.appendChild(el("div", "queue-cell mono" + end, fmtVar(item)));
+      wrap.appendChild(el("span", "queue-slot__pos mono", String(i)));
+      row.appendChild(wrap);
+    });
+    structureEl.appendChild(row);
+
+    const action = queueAction(items);
+    structureEl.appendChild(stackMeta("size " + items.length + (action ? "   \u00b7   " + action : "")));
+    structureEl.appendChild(el("div", "ll-legend", "items leave from FRONT (left) and join at REAR (right)"));
+  }
+
+  // A queue built from nodes: front -> next -> ... -> rear, drawn left to right.
+  function renderLinkedQueue(varName, ll) {
+    structureEl.appendChild(el("div", "mono visualizer__structure-label", "queue \u00b7 " + varName));
+
+    const isFront = isPtr(["front", "head", "first"]);
+    const isRear = isPtr(["rear", "tail", "last"]);
+    let mainIdx = ll.chains.findIndex(c => c.nodes.some(n => n.ptrs.some(isFront)));
+    // front is None but rear still holds a node (the middle of dequeuing the
+    // last item): that node is still the queue
+    if (mainIdx < 0) mainIdx = ll.chains.findIndex(c => c.nodes.some(n => n.ptrs.some(isRear)));
+    // as with stacks, a node built while the queue is still empty isn't in it yet
+    const frontIsNone = ll.null_ptrs && ll.null_ptrs.some(isFront);
+    if (mainIdx < 0 && ll.chains.length && !frontIsNone) mainIdx = 0;
+
+    function chainRow(chain, isMain) {
+      const row = el("div", "ll-row ll-row--tagged" + (isMain ? "" : " queue--detached"));
+      chain.nodes.forEach((node, i) => {
+        const wrap = el("div", "ll-node-wrap");
+        const tags = el("div", "queue-slot__tags");
+        if (isMain && node.ptrs.some(isFront)) tags.appendChild(queueTag("FRONT"));
+        if (isMain && node.ptrs.some(isRear)) tags.appendChild(queueTag("REAR"));
+        wrap.appendChild(tags);
+
+        const box = el("div", "ll-node" + (node.ptrs.length ? " ll-node--active" : ""));
+        box.appendChild(el("span", "ll-node__val", fmtVar(node.v)));
+        box.appendChild(el("span", "ll-node__next", "\u2022"));
+        wrap.appendChild(box);
+        wrap.appendChild(el("div", "mono visualizer__pointer-label", node.ptrs.join(", ")));
+        row.appendChild(wrap);
+        row.appendChild(el("div", "ll-arrow", "\u2192"));
+      });
+      const end = chain.tail === "none"
+        ? el("div", "ll-null mono", "None")
+        : el("div", "ll-note mono",
+            chain.tail === "cycle" ? "\u21A9 back to node " + (chain.cycle_to + 1)
+            : chain.tail === "shared" ? "\u21AA points into the queue"
+            : "\u2026 (continues)");
+      row.appendChild(end);
+      return row;
+    }
+
+    if (mainIdx < 0) {
+      structureEl.appendChild(el("div", "stack-empty mono queue-empty", "empty"));
+    } else {
+      structureEl.appendChild(chainRow(ll.chains[mainIdx], true));
+    }
+
+    const others = ll.chains.filter((_, i) => i !== mainIdx);
+    if (others.length) {
+      structureEl.appendChild(el("div", "ll-legend mono", "other nodes (not reachable from front)"));
+      others.forEach(c => structureEl.appendChild(chainRow(c, false)));
+    }
+
+    if (ll.null_ptrs && ll.null_ptrs.length) {
+      structureEl.appendChild(el("div", "ll-nulls mono", ll.null_ptrs.map(n => n + " = None").join("   ")));
+    }
+    structureEl.appendChild(stackMeta("size " + (mainIdx < 0 ? 0 : ll.chains[mainIdx].nodes.length)));
   }
 
   function renderArray(varName, arr) {
@@ -282,6 +637,13 @@
       a.className = "ll-arrow";
       a.textContent = "\u2192";
       return a;
+    }
+
+    if (!ll.chains.length) {
+      const empty = document.createElement("div");
+      empty.className = "ll-null mono";
+      empty.textContent = "empty";
+      structureEl.appendChild(empty);
     }
 
     ll.chains.forEach(chain => {
@@ -345,6 +707,118 @@
     structureEl.appendChild(legend);
   }
 
+  // ---- Returns tab ------------------------------------------------------
+  // Every function call that returned, in step order. Shown up to the current
+  // step (like the console), grouped per function, with identical back-to-back
+  // calls folded into one row so loops don't flood the list.
+  const returns = [];
+  steps.forEach((s, i) => {
+    const r = s.variables && s.variables.__return__;
+    if (r) returns.push({ step: i, fn: r.fn, args: r.args || {}, value: r.value });
+  });
+
+  let activeTab = "live";
+  const openGroups = {};   // function name -> open/closed, kept across re-renders
+
+  function fmtArgs(args) {
+    return Object.entries(args)
+      .filter(([key]) => key !== "self" && key !== "cls")
+      .map(([, v]) => fmtVar(v))
+      .join(", ");
+  }
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function renderReturns() {
+    const visible = returns.filter(r => r.step <= index);
+    tabReturnsBtn.textContent = "Returns (" + visible.length + ")";
+    if (activeTab !== "returns") return;
+
+    returnsEl.innerHTML = "";
+    if (!visible.length) {
+      returnsEl.appendChild(el("p", "profile__hint", returns.length
+        ? "Nothing has returned yet. Step forward and return values will appear here."
+        : "No function returned a value in this trace. Define a function and call it, and every call's return value is listed here."));
+      return;
+    }
+
+    const groups = new Map();
+    visible.forEach(r => {
+      if (!groups.has(r.fn)) groups.set(r.fn, []);
+      groups.get(r.fn).push(r);
+    });
+    const latest = visible[visible.length - 1];
+
+    returnsEl.appendChild(el("div", "ret-summary mono",
+      visible.length + " return" + (visible.length === 1 ? "" : "s") +
+      " from " + groups.size + " function" + (groups.size === 1 ? "" : "s") +
+      " \u00b7 click a row to jump to it"));
+
+    groups.forEach((calls, fn) => {
+      const details = el("details", "ret-group");
+      details.open = openGroups[fn] !== false;
+      details.addEventListener("toggle", () => { openGroups[fn] = details.open; });
+
+      const head = el("summary", "ret-group__head");
+      head.appendChild(el("span", "ret-group__name mono", fn + "()"));
+      head.appendChild(el("span", "ret-group__count mono", "\u00d7" + calls.length));
+      const nums = calls.map(c => c.value).filter(v => typeof v === "number");
+      let stats = "last " + fmtVar(calls[calls.length - 1].value);
+      if (calls.length > 1 && nums.length === calls.length) {
+        stats += "  \u00b7  min " + Math.min(...nums) + "  \u00b7  max " + Math.max(...nums);
+      }
+      head.appendChild(el("span", "ret-group__stats mono", stats));
+      details.appendChild(head);
+
+      // fold identical consecutive calls ("() -> True  x4")
+      const entries = [];
+      calls.forEach(c => {
+        const key = JSON.stringify(c.args) + "|" + JSON.stringify(c.value);
+        const last = entries[entries.length - 1];
+        if (last && last.key === key) { last.count++; last.r = c; }
+        else entries.push({ key, count: 1, r: c });
+      });
+
+      const list = el("div", "ret-list");
+      entries.forEach(entry => {
+        const r = entry.r;
+        const argsText = fmtArgs(r.args);
+        const valueText = fmtVar(r.value);
+        const row = el("div", "ret-row" +
+          (r === latest ? " ret-row--latest" : "") +
+          (r.step === index ? " ret-row--now" : ""));
+        row.title = fn + "(" + argsText + ") returned " + valueText;
+        row.appendChild(el("span", "ret-row__step mono", "#" + (r.step + 1)));
+        row.appendChild(el("span", "ret-row__args mono", "(" + argsText + ")"));
+        row.appendChild(el("span", "ret-row__arrow mono", "\u2192"));
+        row.appendChild(el("span", "ret-row__value mono", valueText));
+        if (entry.count > 1) row.appendChild(el("span", "ret-row__repeat mono", "\u00d7" + entry.count));
+        row.addEventListener("click", () => { stop(); index = r.step; render(); });
+        list.appendChild(row);
+      });
+      details.appendChild(list);
+      returnsEl.appendChild(details);
+      list.scrollTop = list.scrollHeight;   // keep the newest calls in view
+    });
+  }
+
+  function setTab(name) {
+    activeTab = name;
+    liveEl.style.display = name === "live" ? "" : "none";
+    returnsPanel.style.display = name === "returns" ? "" : "none";
+    tabLiveBtn.classList.toggle("viz-tab--active", name === "live");
+    tabReturnsBtn.classList.toggle("viz-tab--active", name === "returns");
+    renderReturns();
+  }
+
+  tabLiveBtn.addEventListener("click", () => setTab("live"));
+  tabReturnsBtn.addEventListener("click", () => setTab("returns"));
+
   function renderConsole(uptoIndex) {
     let text = "";
     for (let i = 0; i <= uptoIndex; i++) {
@@ -361,6 +835,7 @@
     renderVariables(step);
     renderStructure(step);
     renderConsole(index);
+    renderReturns();
     progressEl.textContent = `step ${index + 1} of ${steps.length}`;
     prevBtn.disabled = index === 0;
     nextBtn.disabled = index === steps.length - 1;
@@ -399,4 +874,4 @@
 })();
 </script>
 
-{% endblock %}
+{% endblock %}
