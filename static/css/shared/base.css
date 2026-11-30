@@ -382,9 +382,9 @@ p { margin: 0; }
 .btn--sm { padding: 8px 14px; font-size: 13px; }
 
 /* --- nav ----------------------------------------------------------------
-   Logged in:  logo | primary (Dashboard, Tracer, History) | account
+   Logged in:  logo | primary (Dashboard, Tracer, History, Connections) | account
                (avatar + name, Settings, Log out).
-   Primary items show icon + label; below 760px they collapse to icons
+   Primary items show icon + label; below 900px they collapse to icons
    and show their label as a tooltip instead. Account items are always
    icon buttons with tooltips.
    ------------------------------------------------------------------------- */
@@ -489,6 +489,20 @@ p { margin: 0; }
   justify-content: center;
 }
 
+/* count of incoming connection requests, on the Connections item */
+.nav__badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
 /* tooltip: shown on hover and keyboard focus for items whose label is hidden */
 .nav__item[data-tooltip]::after {
   content: attr(data-tooltip);
@@ -589,13 +603,24 @@ p { margin: 0; }
   border: 0;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .nav__row { gap: 12px; }
   .nav__label { display: none; }
   .nav__primary .nav__item {
     width: 36px;
     padding: 0;
     justify-content: center;
+  }
+  .nav__badge {
+    position: absolute;
+    top: -4px;
+    right: -6px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+    box-shadow: 0 0 0 2px var(--bg);
   }
   .nav__primary .nav__item[data-tooltip]:hover::after,
   .nav__primary .nav__item[data-tooltip]:focus-visible::after {
@@ -604,6 +629,14 @@ p { margin: 0; }
   }
   .nav__user { display: none; }
   .nav__identity { padding: 0 6px; margin-right: 0; }
+}
+
+/* phones: the cat mark stands in for the wordmark so every item fits */
+@media (max-width: 480px) {
+  .nav__row { gap: 8px; }
+  .nav__logo { font-size: 0; gap: 0; }
+  .nav__mark { margin-right: 0; }
+  .nav__primary, .nav__account { gap: 2px; }
 }
 
 /* --- footer ---------------------------------------------------------------- */
