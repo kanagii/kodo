@@ -1,0 +1,41 @@
+{% comment %}
+  templates/connections/_action_script.html
+  Include once on any page that uses connections/_action.html.
+  - Busy state: the pressed button shows its data-busy-label and the
+    form can't be sent twice.
+  - Remove asks once more: the first press turns the button into
+    "Confirm remove" for 4 seconds; a second press sends it. Without JS
+    the form just submits.
+{% endcomment %}
+<script>
+  (function () {
+    if (window.KodoConnActions) return;
+    window.KodoConnActions = true;
+    document.addEventListener("submit", function (event) {
+      var form = event.target;
+      if (!form.classList || !form.classList.contains("conn-action__form")) return;
+      var button = form.querySelector("button[type=submit]");
+      var text = button && button.querySelector(".conn-action__text");
+      if (form.getAttribute("aria-busy") === "true") { event.preventDefault(); return; }
+
+      var confirmLabel = form.getAttribute("data-confirm-label");
+      if (confirmLabel && form.getAttribute("data-armed") !== "true") {
+        event.preventDefault();
+        form.setAttribute("data-armed", "true");
+        button.classList.add("conn-action__remove--armed");
+        if (text) { text.dataset.idle = text.textContent; text.textContent = confirmLabel; }
+        clearTimeout(form._kodoDisarm);
+        form._kodoDisarm = setTimeout(function () {
+          form.removeAttribute("data-armed");
+          button.classList.remove("conn-action__remove--armed");
+          if (text && text.dataset.idle) text.textContent = text.dataset.idle;
+        }, 4000);
+        return;
+      }
+
+      form.setAttribute("aria-busy", "true");
+      if (button) button.setAttribute("aria-disabled", "true");
+      if (text && form.getAttribute("data-busy-label")) text.textContent = form.getAttribute("data-busy-label");
+    });
+  })();
+</script>
