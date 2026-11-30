@@ -11,7 +11,8 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 from pathlib import Path
-from decouple import config
+from django.core.exceptions import ImproperlyConfigured
+from decouple import Csv, config
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -23,7 +24,21 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = config("SECRET_KEY")
 DEBUG = config("DEBUG", default=False, cast=bool)
 
-ALLOWED_HOSTS = []
+# Vercel sets VERCEL=1 on its servers (build and runtime).
+ON_VERCEL = config("VERCEL", default="") == "1"
+
+# Comma-separated, e.g. "kodo.vercel.app". The local default covers runserver.
+ALLOWED_HOSTS = config("ALLOWED_HOSTS", default="localhost,127.0.0.1", cast=Csv())
+# Full origins with https://, e.g. "https://kodo.vercel.app"
+CSRF_TRUSTED_ORIGINS = config("CSRF_TRUSTED_ORIGINS", default="", cast=Csv())
+
+# Behind Vercel's HTTPS proxy: trust its X-Forwarded-Proto header and only
+# send the session and CSRF cookies over HTTPS. Off locally (plain http).
+HTTPS_ONLY = config("HTTPS_ONLY", default=ON_VERCEL, cast=bool)
+if HTTPS_ONLY:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 # config/settings.py
 
 # Application definition
@@ -87,6 +102,12 @@ DATABASES = {
         "PASSWORD": config("DB_PASSWORD"),
         "HOST": config("DB_HOST"),
         "PORT": config("DB_PORT"),
+        # Supabase's transaction pooler (port 6543) hands each query to any
+        # server connection, so: no persistent connections, no server-side
+        # cursors (they need one connection for the whole loop).
+        "CONN_MAX_AGE": config("DB_CONN_MAX_AGE", default=0, cast=int),
+        "DISABLE_SERVER_SIDE_CURSORS": True,
+        "OPTIONS": {"sslmode": config("DB_SSLMODE", default="prefer")},
     }
 }
 
@@ -127,6 +148,9 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / "static"]
+# collectstatic copies everything here; Vercel runs it during the build and
+# serves the folder from its CDN.
+STATIC_ROOT = BASE_DIR / "staticfiles"
 LOGIN_REDIRECT_URL = "dashboard"
 LOGOUT_REDIRECT_URL = "landing"
 LOGIN_URL = "login"
@@ -139,6 +163,9 @@ MEDIA_ROOT = BASE_DIR / "media"
 SUPABASE_URL = config("SUPABASE_URL", default="")
 SUPABASE_SERVICE_ROLE_KEY = config("SUPABASE_SERVICE_ROLE_KEY", default="")
 SUPABASE_AVATAR_BUCKET = config("SUPABASE_AVATAR_BUCKET", default="avatars")
+if ON_VERCEL and not (SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY):
+    # Vercel's disk is read-only, so the local media/ fallback can't work there.
+    raise ImproperlyConfigured("Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in Vercel.")
 
 
 # Email
@@ -147,5 +174,19 @@ SUPABASE_AVATAR_BUCKET = config("SUPABASE_AVATAR_BUCKET", default="avatars")
 MAILERS = {
     'default': {
         'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+    },
+}
+
+
+# Logging
+# With DEBUG off, Django only emails errors by default. Print them instead so
+# they show up in Vercel's runtime logs.
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": config("LOG_LEVEL", default="WARNING")},
     },
 }
