@@ -1,0 +1,7 @@
+{% comment %}
+  templates/profile/_avatar.html
+  A user's profile picture, or their initial when there is none.
+  Usage: {% include "profile/_avatar.html" with person=some_user pic=some_profile.avatar size="lg" %}
+  Sizes: sm (32px), md (64px), lg (104px). If the image fails to load
+  (deleted file, storage down), onerror swaps in the initial.
+{% endcomment %}<span class="avatar avatar--{{ size|default:'md' }}">{% if pic %}<img class="avatar__img" src="{{ pic.url }}" alt="{{ person.username }}'s profile picture" loading="lazy" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">{% endif %}<span class="avatar__initial mono"{% if pic %} hidden{% endif %} aria-hidden="true">{{ person.username|slice:":1"|upper }}</span></span>

@@ -3,6 +3,7 @@ from django.contrib.auth.decorators import login_required
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.shortcuts import render
 
+from apps.profile.stats import graded as _graded  # shared with the profile pages
 from apps.tracer.models import Code, TraceSession, DATA_STRUCTURE_CHOICES
 
 STRUCTURE_LABELS = dict(DATA_STRUCTURE_CHOICES)
@@ -10,21 +11,6 @@ STRUCTURE_LABELS = dict(DATA_STRUCTURE_CHOICES)
 
 def _structure_label(key):
     return STRUCTURE_LABELS.get(key) or "Not specified"
-
-
-def _graded(sessions, predicted_field, actual_field):
-    """Guesses that can be marked right or wrong: a prediction exists AND
-    Kodo has recorded an actual complexity. actual_* is not computed yet,
-    so until that feature exists total stays 0 and the page shows a dash."""
-    pairs = list(
-        sessions.exclude(**{predicted_field: ""})
-        .exclude(**{actual_field: ""})
-        .values_list(predicted_field, actual_field)
-    )
-    total = len(pairs)
-    correct = sum(1 for predicted, actual in pairs if predicted == actual)
-    pct = round(correct * 100 / total) if total else None
-    return {"correct": correct, "total": total, "pct": pct}
 
 
 @login_required

@@ -1,0 +1,19 @@
+<!-- templates/profile/not_found.html -->
+{% extends "shared/base.html" %}
+{% load static %}
+{% block title %}User not found — Kodo{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profile/profile.css' %}">{% endblock %}
+{% block content %}
+
+<section class="profile">
+  <div class="container">
+    <div class="profile-empty">
+      <p class="profile-empty__code mono">404</p>
+      <h1 class="profile-empty__title">No profile called “{{ username }}”</h1>
+      <p class="profile-empty__text">The account may have been renamed or deleted. Try searching instead.</p>
+      {% include "profile/_search_form.html" %}
+    </div>
+  </div>
+</section>
+
+{% endblock %}

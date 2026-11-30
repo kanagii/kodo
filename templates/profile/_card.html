@@ -1,0 +1,86 @@
+{% comment %}
+  templates/profile/_card.html
+  The public profile card, shared by /profile/ (your own) and /u/<name>/.
+  Context: card_user, card_profile, favorite_label, stats, is_owner,
+  and mode = "personal" or "public" (only changes the action button).
+  Public fields only: never email, settings or trace contents.
+{% endcomment %}
+<article class="profile-card" aria-labelledby="profile-card-name">
+  <header class="profile-card__head">
+    {% include "profile/_avatar.html" with person=card_user pic=card_profile.avatar size="lg" %}
+    <div class="profile-card__id">
+      <h1 class="profile-card__name" id="profile-card-name">{{ card_user.username }}</h1>
+      <p class="profile-card__meta mono">
+        joined {{ card_user.date_joined|date:"M Y" }}{% if favorite_label %} · <span class="profile-card__fav">★ {{ favorite_label }}</span>{% endif %}
+      </p>
+      {% if card_profile.bio %}
+        <p class="profile-card__bio">{{ card_profile.bio }}</p>
+      {% elif is_owner %}
+        <p class="profile-card__bio profile-card__bio--empty">No bio yet. Add one below.</p>
+      {% endif %}
+    </div>
+    {% if is_owner %}
+      <div class="profile-card__actions">
+        {% if mode == "public" %}
+          <a class="btn btn--primary btn--sm" href="{% url 'profile' %}">Edit profile</a>
+        {% else %}
+          <a class="btn btn--ghost btn--sm" href="{% url 'public_profile' card_user.username %}">View public page</a>
+        {% endif %}
+      </div>
+    {% endif %}
+  </header>
+
+  <dl class="profile-stats">
+    <div class="profile-stats__tile">
+      <dt class="profile-stats__label mono">traces logged</dt>
+      <dd class="profile-stats__value">{{ stats.traces }}</dd>
+      <dd class="profile-stats__sub">{{ stats.clean }} ran cleanly</dd>
+    </div>
+    <div class="profile-stats__tile">
+      <dt class="profile-stats__label mono">Big-O accuracy</dt>
+      {% if stats.accuracy.pct is not None %}
+        <dd class="profile-stats__value">{{ stats.accuracy.pct }}%</dd>
+        <dd class="profile-stats__sub">{{ stats.accuracy.correct }} of {{ stats.accuracy.total }} guess{{ stats.accuracy.total|pluralize:"es" }} right</dd>
+      {% else %}
+        <dd class="profile-stats__value profile-stats__value--empty">—</dd>
+        <dd class="profile-stats__sub">no graded guesses yet</dd>
+      {% endif %}
+    </div>
+    <div class="profile-stats__tile">
+      <dt class="profile-stats__label mono">saved sessions</dt>
+      <dd class="profile-stats__value">{{ stats.saved }}</dd>
+      <dd class="profile-stats__sub">starred for later</dd>
+    </div>
+    <div class="profile-stats__tile">
+      <dt class="profile-stats__label mono">structures tried</dt>
+      <dd class="profile-stats__value">{{ stats.structures_tried }}<span class="profile-stats__of"> / {{ stats.structures|length }}</span></dd>
+      <dd class="profile-stats__sub">of Kodo's roadmap</dd>
+    </div>
+  </dl>
+
+  <div class="profile-card__body">
+    <section class="profile-card__section">
+      <h2 class="profile-card__heading mono">traces by structure</h2>
+      <ul class="structure-bars">
+        {% for s in stats.structures %}
+          <li class="structure-bars__row{% if s.is_favorite %} structure-bars__row--favorite{% endif %}">
+            <span class="structure-bars__label">{% if s.is_favorite %}<span aria-label="favorite">★</span> {% endif %}{{ s.label }}</span>
+            <span class="structure-bars__track" aria-hidden="true"><span class="structure-bars__fill" style="width: {{ s.pct }}%"></span></span>
+            <span class="structure-bars__count mono">{{ s.count }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="profile-card__section">
+      <h2 class="profile-card__heading mono">Big-O guesses</h2>
+      {% if stats.accuracy.total %}
+        <div class="stat-row"><span>Time complexity</span><span>{% if stats.accuracy.time.total %}{{ stats.accuracy.time.correct }}/{{ stats.accuracy.time.total }} · {{ stats.accuracy.time.pct }}%{% else %}—{% endif %}</span></div>
+        <div class="stat-row"><span>Space complexity</span><span>{% if stats.accuracy.space.total %}{{ stats.accuracy.space.correct }}/{{ stats.accuracy.space.total }} · {{ stats.accuracy.space.pct }}%{% else %}—{% endif %}</span></div>
+      {% else %}
+        <p class="profile-card__hint">{% if is_owner %}Predict the time or space complexity before you trace, and your accuracy shows up here.{% else %}{{ card_user.username }} hasn't had a Big-O guess graded yet.{% endif %}</p>
+      {% endif %}
+      <p class="profile-card__note">A guess is graded when the trace runs cleanly, against Kodo's own estimate of the code's Big-O.</p>
+    </section>
+  </div>
+</article>

@@ -1,0 +1,19 @@
+<!-- templates/profile/public.html -->
+{% extends "shared/base.html" %}
+{% load static %}
+{% block title %}{{ card_user.username }} — Kodo{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profile/profile.css' %}">{% endblock %}
+{% block content %}
+
+<section class="profile">
+  <div class="container">
+    {% if is_owner %}
+      <p class="profile__eyebrow mono">this is how other users see your profile</p>
+    {% else %}
+      <p class="profile__eyebrow mono"><a href="{% url 'user_search' %}">people</a> / {{ card_user.username }}</p>
+    {% endif %}
+    {% include "profile/_card.html" with mode="public" %}
+  </div>
+</section>
+
+{% endblock %}
