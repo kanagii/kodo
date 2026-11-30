@@ -1,0 +1,16 @@
+{% comment %}
+  templates/connections/_person.html
+  One user row: avatar, username (links to their public profile), public
+  bio, and the connection action for their state.
+  Context: person, state, back_url, optional row (a pending request, to say when it was sent).
+  Public fields only: username, avatar, bio, join month.
+{% endcomment %}<li class="conn-person">
+  <a class="conn-person__id" href="{% url 'public_profile' person.username %}">
+    {% include "profile/_avatar.html" with person=person pic=person.profile.avatar size="sm" %}
+    <span class="conn-person__text">
+      <span class="conn-person__name mono">{{ person.username }}</span>
+      <span class="conn-person__meta">{% if row and state == "incoming" %}wants to connect · {{ row.created_at|date:"M j" }}{% elif row and state == "outgoing" %}requested {{ row.created_at|date:"M j" }}{% elif person.profile.bio %}{{ person.profile.bio }}{% else %}joined {{ person.date_joined|date:"M Y" }}{% endif %}</span>
+    </span>
+  </a>
+  {% include "connections/_action.html" with person=person state=state next=back_url %}
+</li>
