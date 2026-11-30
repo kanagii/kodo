@@ -439,7 +439,10 @@ class PublicProfileTests(TestCase):
         response = self.client.get(reverse("public_profile", args=["ana"]))
         self.assertNotContains(response, "ana-secret@example.com")
         self.assertNotContains(response, 'name="upload_avatar"')
-        self.assertContains(response, 'method="post"', count=1)  # only the nav's log-out form
+        # only the nav's log-out form and the connect button, never a profile edit form
+        self.assertContains(response, 'method="post"', count=2)
+        self.assertContains(response, 'action="/connections/send/ana/"')
+        self.assertNotContains(response, 'name="save_profile"')
         # the page uses the viewer's theme, not ana's saved setting
         self.assertNotContains(response, 'data-theme="sakura"')
 
@@ -482,9 +485,11 @@ class PublicProfileTests(TestCase):
         self.assertEqual(response.status_code, 302)
 
     def test_search(self):
+        # Search moved to the Connections page; the old URL forwards there.
         User.objects.create_user("anabelle", email="x@example.com", password="pass12345!", is_active=False)
-        response = self.client.get(reverse("user_search"), {"q": "AN"})
-        self.assertEqual([u.username for u in response.context["results"]], ["ana"])
+        response = self.client.get(reverse("user_search"), {"q": "AN"}, follow=True)
+        self.assertEqual(response.redirect_chain[-1][0], reverse("connections") + "?q=AN")
+        self.assertEqual([r["person"].username for r in response.context["results"]], ["ana"])
         self.assertContains(response, reverse("public_profile", args=["ana"]))
         self.assertNotContains(response, "ana-secret@example.com")
 
