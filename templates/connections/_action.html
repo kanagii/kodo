@@ -1,0 +1,42 @@
+{% comment %}
+  templates/connections/_action.html
+  The connection button(s) for one other user, picked from their state
+  (apps/connections/services.py): self, none, outgoing, incoming,
+  connected, declined.
+  Usage: {% include "connections/_action.html" with person=some_user state=some_state %}
+  Optional: next (where to come back to; defaults to this page).
+  Every button is a plain POST form, so it works without JS. The script in
+  connections/_action_script.html adds the busy state and the remove confirm.
+{% endcomment %}{% with back=next|default:request.get_full_path %}<div class="conn-action" data-state="{{ state }}">
+  {% if state == "self" %}
+    <span class="conn-badge conn-badge--you mono">you</span>
+  {% elif state == "none" %}
+    <form method="post" action="{% url 'connection_action' 'send' person.username %}" class="conn-action__form" data-busy-label="Sending…">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ back }}">
+      <button type="submit" class="btn btn--primary btn--sm" aria-label="Add {{ person.username }} as a connection">{% include "shared/icon.html" with name="user-plus" %}<span class="conn-action__text">Add connection</span></button>
+    </form>
+  {% elif state == "outgoing" %}
+    <span class="conn-badge conn-badge--pending mono">{% include "shared/icon.html" with name="clock" %}Request sent</span>
+    <form method="post" action="{% url 'connection_action' 'cancel' person.username %}" class="conn-action__form" data-busy-label="Cancelling…">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ back }}">
+      <button type="submit" class="btn btn--ghost btn--sm" aria-label="Cancel your request to {{ person.username }}"><span class="conn-action__text">Cancel</span></button>
+    </form>
+  {% elif state == "incoming" %}
+    <form method="post" action="{% url 'connection_action' 'accept' person.username %}" class="conn-action__form" data-busy-label="Accepting…">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ back }}">
+      <button type="submit" class="btn btn--primary btn--sm" aria-label="Accept {{ person.username }}'s request">{% include "shared/icon.html" with name="check" %}<span class="conn-action__text">Accept</span></button>
+    </form>
+    <form method="post" action="{% url 'connection_action' 'decline' person.username %}" class="conn-action__form" data-busy-label="Declining…">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ back }}">
+      <button type="submit" class="btn btn--ghost btn--sm" aria-label="Decline {{ person.username }}'s request"><span class="conn-action__text">Decline</span></button>
+    </form>
+  {% elif state == "connected" %}
+    <span class="conn-badge conn-badge--connected mono">{% include "shared/icon.html" with name="user-check" %}Connected</span>
+    <form method="post" action="{% url 'connection_action' 'remove' person.username %}" class="conn-action__form" data-busy-label="Removing…" data-confirm-label="Confirm remove">
+      {% csrf_token %}<input type="hidden" name="next" value="{{ back }}">
+      <button type="submit" class="btn btn--ghost btn--sm conn-action__remove" aria-label="Remove {{ person.username }} from your connections"><span class="conn-action__text">Remove</span></button>
+    </form>
+  {% elif state == "declined" %}
+    <span class="conn-badge conn-badge--declined mono" title="{{ person.username }} declined your request">Request declined</span>
+  {% endif %}
+</div>{% endwith %}
