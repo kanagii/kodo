@@ -244,8 +244,11 @@ def _short(value):
     return text if len(text) <= 40 else text[:37] + "..."
 
 
-def _object_text(obj):
-    """Readable one-liner for a student's object: ListNode(val=3, next=-> ListNode)."""
+def _object_text(obj, depth=0):
+    """Readable one-liner for a student's object: ListNode(val=3, next=-> ListNode).
+    Objects inside it are spelled out one level deep, so
+    BrowserHistory(back_stack=PageStack(top=-> PageNode)) instead of
+    <__main__.PageStack object at 0x...>; deeper ones show as PageStack(...)."""
     parts = []
     for key, val in getattr(obj, "__dict__", {}).items():
         if key.startswith("__"):
@@ -254,6 +257,11 @@ def _object_text(obj):
             shown = repr(val)
         elif _next_attr(val) is not None:
             shown = "\u2192 " + type(val).__name__
+        elif isinstance(val, (collections.deque, _queue.Queue)):
+            text = f"{type(val).__name__}({_seq_items(val)!r})"
+            shown = text if len(text) <= 40 else text[:37] + "..."
+        elif _is_user_instance(val):
+            shown = _object_text(val, depth + 1) if depth < 1 else type(val).__name__ + "(\u2026)"
         else:
             shown = _short(val)
         parts.append(f"{key}={shown}")
@@ -306,6 +314,35 @@ def _snapshot_variables(locals_dict):
     }
 
 
+MAX_OBJECT_DEPTH = 3  # how deep _reachable_objects looks: bh.back_stack.top is depth 1
+
+
+def _reachable_objects(locals_dict, max_depth=MAX_OBJECT_DEPTH):
+    """(path, obj) for every student object (not a node) reachable from the
+    variables through attributes: bh, bh.back_stack, bh.forward_stack ...
+    Variables are visited in order and each object's attributes right after
+    it, so the same object reached by two names (self and bh.back_stack)
+    yields both paths."""
+    found = []
+
+    def visit(path, obj, depth, on_path):
+        found.append((path, obj))
+        if depth >= max_depth:
+            return
+        for attr, val in obj.__dict__.items():
+            if attr.startswith("__") or id(val) in on_path:
+                continue
+            if _is_user_instance(val) and _next_attr(val) is None:
+                visit(f"{path}.{attr}", val, depth + 1, on_path | {id(val)})
+
+    for key, value in locals_dict.items():
+        if key.startswith("__"):
+            continue
+        if _is_user_instance(value) and _next_attr(value) is None:
+            visit(key, value, 0, {id(value)})
+    return found
+
+
 def _linked_list_snapshot(locals_dict, allow_empty=False):
     """Returns (label, snapshot) when any local is a node (or a wrapper that
     holds one), else None. The snapshot lists every chain of nodes, which
@@ -315,24 +352,35 @@ def _linked_list_snapshot(locals_dict, allow_empty=False):
     named = []       # (variable label, node)
     null_ptrs = []
     wrapper_label = None
+    # wrappers (objects with head/top/front ...), by id: their paths, in order
+    wrappers = {}
+    nested = {}
+    for path, obj in _reachable_objects(locals_dict):
+        nested.setdefault(path.split(".")[0], []).append((path, obj))
     for key, value in locals_dict.items():
         if key.startswith("__"):
             continue
         if _next_attr(value) is not None:
             named.append((key, value))
             continue
-        entries = _list_entries(value)
-        if entries:
+        if value is None:
+            null_ptrs.append(key)
+            continue
+        for path, obj in nested.get(key, ()):
+            entries = _list_entries(obj)
+            if not entries:
+                continue
+            wrappers.setdefault(id(obj), []).append(path)
             for attr, node in entries:
                 if node is None:
-                    null_ptrs.append(f"{key}.{attr}")
+                    null_ptrs.append(f"{path}.{attr}")
                 else:
-                    named.append((f"{key}.{attr}", node))
+                    named.append((f"{path}.{attr}", node))
             if wrapper_label is None:
-                wrapper_label = f"{key}.{entries[0][0]}"
-        elif value is None:
-            null_ptrs.append(key)
+                wrapper_label = f"{path}.{entries[0][0]}"
     if not named:
+        if len(wrappers) > 1:
+            return _split_by_wrapper(wrappers, named, null_ptrs, [])
         if allow_empty and wrapper_label is not None:
             return wrapper_label, {"kind": "linked_list", "chains": [], "null_ptrs": null_ptrs}
         return None
@@ -395,11 +443,47 @@ def _linked_list_snapshot(locals_dict, allow_empty=False):
         if nid not in visited:
             build_chain(n)
 
+    if len(wrappers) > 1:
+        return _split_by_wrapper(wrappers, named, null_ptrs, chains)
+
     names = [name for name, _ in named]
     # name the drawing after the structure (s.top, q.front), even while the
     # only node around is a new one that isn't linked in yet
     label = next((n for n in names if n.split(".")[-1] in CHAIN_START_ATTRS), wrapper_label or names[0])
     return label, {"kind": "linked_list", "chains": chains, "null_ptrs": null_ptrs}
+
+
+LOOSE_LABEL = "other nodes"
+
+
+def _split_by_wrapper(wrappers, named, null_ptrs, chains):
+    """Several stacks/queues/lists at once (bh.back_stack and bh.forward_stack):
+    one drawing per wrapper object instead of everything merged under one
+    label. Returns {label: snapshot, ...} in the order the wrappers were found.
+    A chain goes to the first wrapper whose head/top/front/rear points into
+    it; chains no wrapper points into (a node still being built, a node that
+    was just removed) go to an extra "other nodes" drawing marked "loose"."""
+    groups = []  # (label, prefixes, snapshot)
+    for paths in wrappers.values():
+        prefixes = tuple(p + "." for p in paths)
+        ptrs = [n for n, _ in named if n.startswith(prefixes)] + \
+               [n for n in null_ptrs if n.startswith(prefixes)]
+        first = next((n for n in ptrs if n.split(".")[-1] in CHAIN_START_ATTRS), ptrs[0])
+        label = paths[0] + "." + first.split(".")[-1]
+        groups.append((label, prefixes, {
+            "kind": "linked_list",
+            "chains": [],
+            "null_ptrs": [n for n in null_ptrs if n.startswith(prefixes)],
+        }))
+    loose = []
+    for chain in chains:
+        names = [p for node in chain["nodes"] for p in node["ptrs"]]
+        owner = next((g for g in groups if any(n.startswith(g[1]) for n in names)), None)
+        (owner[2]["chains"] if owner else loose).append(chain)
+    result = {label: snap for label, _, snap in groups}
+    if loose:
+        result[LOOSE_LABEL] = {"kind": "linked_list", "chains": loose, "null_ptrs": [], "loose": True}
+    return result
 
 
 def _stack_locals(frame):
@@ -418,14 +502,22 @@ def _stack_locals(frame):
 
 
 def _array_snapshot(frame_locals, stack_locals=None, hint=""):
-    """{label: [items]} for the list the page should draw, or None.
+    """{label: [items], ...} for the list(s) the page should draw, or None.
 
     Without a stack/queue hint: the first list, tuple, deque or queue.Queue in
-    the running frame. With one, every list-like value in the whole call stack is a
-    candidate, including a wrapper's attribute (self.items, self.data ...),
-    and the best one wins: a deque/queue.Queue, then a name such as `queue`
-    or `stack`, then a wrapper's list, then any other list. On a tie the
-    running frame wins."""
+    the running frame (one drawing).
+
+    With one, list-like values anywhere in the call stack are candidates,
+    ranked: a deque/queue.Queue, then a name such as `queue` or `stack`, then
+    a list kept in an object's attribute (self.items), then any other list.
+      - Plain variables give one drawing, the best one (on a tie the running
+        frame wins), so a helper list like `seen = []` isn't drawn as the queue.
+      - Every object, including objects inside objects (bh.back_stack.items),
+        gives its own drawing: its best list attribute, or all of them when
+        several are named like the structure (a queue built from two stacks:
+        self.in_stack and self.out_stack).
+    Plain variables are dropped when an object holds the structure and they
+    aren't clearly named as one."""
     if hint not in ("stack", "queue"):
         for key, value in frame_locals.items():
             if not key.startswith("__") and _seq_items(value) is not None:
@@ -442,7 +534,7 @@ def _array_snapshot(frame_locals, stack_locals=None, hint=""):
         if isinstance(value, builtin_kinds):
             return 4
         short = name.split(".")[-1].lower()
-        if short in names or hint in short:
+        if short in names or "stack" in short or "queue" in short:
             return 3
         return 2 if "." in name else 1
 
@@ -450,25 +542,45 @@ def _array_snapshot(frame_locals, stack_locals=None, hint=""):
     ordered = list(frame_locals.items()) + [
         (k, v) for k, v in scope.items() if k not in frame_locals
     ]
-    best = None  # (score, label, value)
+
+    # 1) plain variables: the single best one
+    plain = None  # (score, label, value)
     for key, value in ordered:
-        if key.startswith("__"):
+        if key.startswith("__") or _seq_items(value) is None:
             continue
-        found = []
-        if _seq_items(value) is not None:
-            found.append((key, value))
-        elif _is_user_instance(value):
-            for attr, item in value.__dict__.items():
-                if not attr.startswith("__") and _seq_items(item) is not None:
-                    found.append((f"{key}.{attr}", item))
-                    break
-        for label, item in found:
-            s = score(label, item)
-            if best is None or s > best[0]:
-                best = (s, label, item)
-    if best is None:
-        return None
-    return {best[1]: _json_safe(_seq_items(best[2]))}
+        sc = score(key, value)
+        if plain is None or sc > plain[0]:
+            plain = (sc, key, value)
+
+    # 2) lists kept inside objects, one or more per object
+    held = []          # (label, value)
+    seen_objects = {}  # id(obj) -> True, so self and bh.back_stack count once
+    seen_lists = set()
+    # outermost frame first, so a stack keeps the same name and place on
+    # every step (h.back.items, not self.items while inside its own push())
+    for path, obj in _reachable_objects(scope):
+        if id(obj) in seen_objects:
+            continue
+        seen_objects[id(obj)] = True
+        attrs = [
+            (f"{path}.{attr}", item) for attr, item in obj.__dict__.items()
+            if not attr.startswith("__") and _seq_items(item) is not None
+            and id(item) not in seen_lists
+        ]
+        if not attrs:
+            continue
+        top = max(score(label, item) for label, item in attrs)
+        picked = [a for a in attrs if score(*a) == top] if top >= 3 else [attrs[0]]
+        for label, item in picked:
+            seen_lists.add(id(item))
+            held.append((label, item))
+
+    result = {}
+    if plain is not None and (not held or plain[0] >= 3) and id(plain[2]) not in seen_lists:
+        result[plain[1]] = _json_safe(_seq_items(plain[2]))
+    for label, item in held:
+        result[label] = _json_safe(_seq_items(item))
+    return result or None
 
 
 def _guess_structure_snapshot(frame_locals, stack_locals, previous=None, hint=""):
@@ -478,6 +590,8 @@ def _guess_structure_snapshot(frame_locals, stack_locals, previous=None, hint=""
     linked = _linked_list_snapshot(
         stack_locals, allow_empty=hint in ("linked_list", "stack", "queue")
     )
+    if isinstance(linked, dict):   # several wrappers, already one entry each
+        return linked
     if linked is not None:
         label, snapshot = linked
         return {label: snapshot}
