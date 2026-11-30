@@ -1,8 +1,11 @@
 # apps/tracer/views.py
+from datetime import timedelta
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.profile import themes
@@ -10,8 +13,11 @@ from apps.profile.models import Profile
 
 from .models import Code, TraceSession, TraceStep, DATA_STRUCTURE_CHOICES, COMPLEXITY_CHOICES
 from .complexity import analyze_complexity, estimate_complexity
-from .engine import run_traced_code, uncalled_hint
+from .engine import MAX_SOURCE_CHARS, uncalled_hint
+from .sandbox import run_isolated
 from .starters import STARTERS, driver_for, driver_problem, editor_starters
+
+TRACES_PER_MINUTE = 10  # per user; each trace starts a Python process
 
 
 def _editor_context(request, data_structure="", code=""):
@@ -50,6 +56,18 @@ def editor(request):
             messages.error(request, "Write some code first.")
             return render(request, "tracer/editor.html", _editor_context(request, data_structure))
 
+        if len(source_code) > MAX_SOURCE_CHARS:
+            messages.error(request, f"Code is too long (over {MAX_SOURCE_CHARS:,} characters).")
+            return render(request, "tracer/editor.html", _editor_context(request, data_structure))
+
+        recent = TraceSession.objects.filter(
+            code__user=request.user,
+            traced_at__gte=timezone.now() - timedelta(minutes=1),
+        ).count()
+        if recent >= TRACES_PER_MINUTE:
+            messages.error(request, "That's a lot of traces in a minute. Wait a moment and try again.")
+            return render(request, "tracer/editor.html", _editor_context(request, data_structure, source_code))
+
         code_obj = Code.objects.create(
             user=request.user,
             title=title,
@@ -59,7 +77,7 @@ def editor(request):
 
         # Starter templates get Kodo's driver; code that calls itself gets none.
         driver = driver_for(source_code, data_structure)
-        steps, error_message = run_traced_code(source_code, data_structure, driver)
+        steps, error_message = run_isolated(source_code, data_structure, driver)
 
         # Only estimate Big-O for code that ran cleanly; a crashed or
         # cut-off trace would give a misleading result.
@@ -74,7 +92,7 @@ def editor(request):
             actual_time_complexity=actual_time,
             actual_space_complexity=actual_space,
             operation_count=len(steps),
-            error_message=error_message or "",
+            error_message=(error_message or "")[:255],
         )
 
         TraceStep.objects.bulk_create([
