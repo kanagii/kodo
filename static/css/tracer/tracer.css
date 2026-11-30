@@ -759,3 +759,481 @@
   font-size: 11px;
   color: var(--text-faint);
 }
+
+/* ==========================================================================
+   Visualizer tabs + Returns tab
+   ========================================================================== */
+
+.visualizer__live {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.viz-tabs {
+  display: flex;
+  gap: 8px;
+}
+
+.viz-tab {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 7px 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.viz-tab:hover { border-color: var(--text-faint); color: var(--text); }
+
+.viz-tab--active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ret-summary {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  margin-bottom: 12px;
+}
+
+.ret-group {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: 10px;
+  overflow: hidden;
+}
+
+.ret-group:last-child { margin-bottom: 0; }
+
+.ret-group__head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ret-group__head::-webkit-details-marker { display: none; }
+
+.ret-group__name { font-size: 13px; color: var(--text); }
+.ret-group__count { font-size: 12px; color: var(--edge); }
+.ret-group__stats { font-size: 11.5px; color: var(--text-faint); }
+
+.ret-list {
+  max-height: 188px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+
+.ret-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  cursor: pointer;
+  border-left: 2px solid transparent;
+}
+
+.ret-row:hover { background: var(--surface-2); }
+
+.ret-row__step { flex: 0 0 auto; width: 34px; color: var(--text-faint); font-size: 11px; }
+
+.ret-row__args {
+  flex: 0 1 auto;
+  max-width: 40%;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ret-row__arrow { flex: 0 0 auto; color: var(--edge); }
+
+.ret-row__value {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ret-row__repeat { flex: 0 0 auto; color: var(--edge); font-size: 11px; }
+
+.ret-row--latest { background: var(--surface-2); }
+.ret-row--latest .ret-row__value { color: var(--accent); }
+.ret-row--now { border-left-color: var(--accent); background: var(--accent-soft); }
+
+/* ==========================================================================
+   "Why this Big-O" block under the trace summary
+   ========================================================================== */
+
+.complexity-why {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.complexity-why__row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.complexity-why__tag {
+  flex: 0 0 auto;
+  min-width: 118px;
+  font-size: 12px;
+  color: var(--edge);
+}
+
+.complexity-why__text {
+  font-size: 13.5px;
+  color: var(--text-dim);
+  line-height: 1.5;
+}
+
+.complexity-why__note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+@media (max-width: 640px) {
+  .complexity-why__row { flex-direction: column; gap: 4px; }
+}
+
+/* ==========================================================================
+   Stack drawing (list-backed and node-backed)
+   ========================================================================== */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.stack-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.stack-row__pos {
+  width: 18px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.stack-item {
+  min-width: 140px;
+  padding: 9px 14px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+}
+
+.stack-item--top {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.stack-tag {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.stack-base {
+  align-self: stretch;
+  height: 3px;
+  margin-left: 28px;
+  max-width: 142px;
+  background: var(--text-faint);
+  border-radius: 2px;
+}
+
+.stack-empty {
+  min-width: 140px;
+  padding: 9px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 4px;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.stack-meta {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-top: 4px;
+}
+
+.stack--linked { gap: 0; }
+
+.llv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.llv-arrow {
+  padding: 2px 0 2px 24px;
+  color: var(--edge);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.llv-ptr {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.stack--detached { opacity: 0.6; margin-top: 8px; }
+/* ==========================================================================
+   Queue drawing (list / deque / queue.Queue and node-backed)
+   ========================================================================== */
+
+.queue {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.queue-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.queue-slot__tags {
+  display: flex;
+  gap: 6px;
+  min-height: 14px;
+}
+
+.queue-slot__pos {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.queue-cell {
+  min-width: 44px;
+  padding: 9px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 13px;
+  text-align: center;
+}
+
+.queue-cell--front {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.queue-cell--rear {
+  border-color: var(--edge);
+  background: var(--edge-soft);
+  color: var(--edge);
+}
+
+.queue-tag {
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.queue-tag--rear { color: var(--edge); }
+
+.queue-empty { display: inline-block; margin-bottom: 10px; }
+
+.queue--detached { opacity: 0.6; }
+
+/* node queues carry a FRONT/REAR tag row above each node: line the arrows
+   and the None box up with the nodes, not with the tags */
+.ll-row--tagged > .ll-arrow,
+.ll-row--tagged > .ll-null,
+.ll-row--tagged > .ll-note { margin-top: 18px; }
+
+/* ==========================================================================
+   "Nothing ran" hint on the trace summary
+   ========================================================================== */
+
+.trace-hint {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.trace-hint__tag {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--accent);
+}
+
+.trace-hint__text {
+  font-size: 13.5px;
+  color: var(--text);
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .trace-hint { flex-direction: column; gap: 4px; }
+}
+
+/* ==========================================================================
+   Data structure picker + starter template driver
+   ========================================================================== */
+
+.ds-picker {
+  border: none;
+  margin: 0 0 16px;
+  padding: 0;
+  min-width: 0;
+}
+
+.ds-picker__legend {
+  font-size: 12px;
+  color: var(--edge);
+  margin-bottom: 10px;
+  padding: 0;
+}
+
+.ds-picker__options {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .ds-picker__options { grid-template-columns: repeat(2, 1fr); }
+}
+
+.ds-picker__option {
+  position: relative;
+  cursor: pointer;
+}
+
+/* the real radio stays in the form (and keyboard reachable), just invisible */
+.ds-picker__input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  margin: 0;
+  pointer-events: none; /* clicks land on the label, which checks it */
+}
+
+.ds-picker__label {
+  display: block;
+  padding: 10px 8px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.ds-picker__option:hover .ds-picker__label {
+  border-color: var(--accent);
+}
+
+.ds-picker__input:checked + .ds-picker__label {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ds-picker__input:focus-visible + .ds-picker__label {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tracer-editor__textarea:disabled {
+  cursor: not-allowed;
+}
+
+.tracer-editor__code-wrap:has(.tracer-editor__textarea:disabled) {
+  opacity: 0.6;
+}
+
+.tracer-editor__reset[hidden] {
+  display: none; /* .btn sets display, which would override [hidden] */
+}
+
+.tracer-editor__reset--armed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.tracer-editor__run-hint {
+  margin: -8px 0 0;
+  font-size: 11px;
+  text-align: center;
+  color: var(--text-faint);
+}
+
+.btn[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.trace-driver {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.trace-driver__summary {
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--edge);
+  cursor: pointer;
+}
+
+.trace-driver__code {
+  margin: 0;
+  padding: 0 14px 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre;
+  overflow-x: auto;
+}
+
+.trace-driver__note {
+  margin: 0;
+  padding: 0 14px 12px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
