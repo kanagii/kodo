@@ -26,6 +26,7 @@ import json
 import math
 import queue as _queue
 import sys
+import threading
 import time
 import types
 
@@ -44,6 +45,11 @@ VALUE_ATTRS = ("value", "val", "data", "key", "item", "element")
 # LinkedStack.top, LinkedQueue.front/rear ...
 ENTRY_ATTRS = ("head", "top", "front", "rear", "tail", "first", "last")
 CHAIN_START_ATTRS = ("head", "top", "front", "first")  # pointers a chain is drawn from
+# Binary tree nodes have both of these; a wrapper class (BST) holds the tree in `root`.
+TREE_CHILD_ATTRS = ("left", "right")
+TREE_ROOT_ATTRS = ("root",)
+# attributes that never hold a node's value (skipped when guessing the payload)
+LINK_ATTRS = NEXT_ATTRS + TREE_CHILD_ATTRS + ("prev", "parent")
 
 _NOT_NODES = (
     type, types.FunctionType, types.BuiltinFunctionType, types.ModuleType,
@@ -61,6 +67,32 @@ SEQ_NAMES = {
 
 class TraceLimitExceeded(Exception):
     pass
+
+
+# ---- stable node ids --------------------------------------------------------
+# Every node gets one id ("n1", "n2" ...) for the whole run, so the page can
+# tell a node that moved from a node that was replaced and animate it. The
+# objects are kept alive until the run ends, so Python never hands a freed
+# node's id() to a new one. Thread-local because the dev server is threaded.
+
+_run_ids = threading.local()
+
+
+def _reset_ids():
+    _run_ids.map = {}
+    _run_ids.keep = []
+
+
+def _node_id(obj):
+    if not hasattr(_run_ids, "map"):
+        _reset_ids()
+    key = id(obj)
+    nid = _run_ids.map.get(key)
+    if nid is None:
+        nid = f"n{len(_run_ids.map) + 1}"
+        _run_ids.map[key] = nid
+        _run_ids.keep.append(obj)
+    return nid
 
 
 # ---- allowed imports --------------------------------------------------------
@@ -192,6 +224,23 @@ def _next_attr(obj):
     return None
 
 
+def _is_tree_node(obj):
+    """True for a binary tree node: it has left and right (or its class's
+    __init__ sets them, so a half-built node already counts)."""
+    if obj is None or isinstance(obj, _NOT_NODES) or _next_attr(obj) is not None:
+        return False
+    if all(hasattr(obj, name) for name in TREE_CHILD_ATTRS):
+        return True
+    if _is_user_instance(obj):
+        code = getattr(getattr(type(obj), "__init__", None), "__code__", None)
+        return code is not None and all(name in code.co_names for name in TREE_CHILD_ATTRS)
+    return False
+
+
+def _is_node(obj):
+    return _next_attr(obj) is not None or _is_tree_node(obj)
+
+
 def _walk(start, limit=MAX_NODES):
     """Yield nodes from start along the next links; stops at None, at a
     cycle, or at the limit."""
@@ -214,10 +263,10 @@ def _node_value(node):
     else:
         raw = None
         for key, val in getattr(node, "__dict__", {}).items():
-            if key not in NEXT_ATTRS:
+            if key not in LINK_ATTRS:
                 raw = val
                 break
-    if _next_attr(raw) is not None:
+    if _is_node(raw):
         return repr(raw)
     return _json_safe(raw)
 
@@ -255,7 +304,7 @@ def _object_text(obj, depth=0):
             continue
         if val is None or isinstance(val, (int, float, str, bool)):
             shown = repr(val)
-        elif _next_attr(val) is not None:
+        elif _is_node(val):
             shown = "\u2192 " + type(val).__name__
         elif isinstance(val, (collections.deque, _queue.Queue)):
             text = f"{type(val).__name__}({_seq_items(val)!r})"
@@ -282,8 +331,8 @@ def _json_safe(value, depth=0):
         return repr(value)
     if isinstance(value, (collections.deque, _queue.Queue)):
         return [_json_safe(v, depth + 1) for v in _seq_items(value)]
-    if _next_attr(value) is not None:
-        return {"__ptr__": _node_value(value), "cls": type(value).__name__}
+    if _is_node(value):
+        return {"__ptr__": _node_value(value), "cls": type(value).__name__, "id": _node_id(value)}
     if isinstance(value, (list, tuple)):
         return [_json_safe(v, depth + 1) for v in value]
     if isinstance(value, dict):
@@ -332,13 +381,13 @@ def _reachable_objects(locals_dict, max_depth=MAX_OBJECT_DEPTH):
         for attr, val in obj.__dict__.items():
             if attr.startswith("__") or id(val) in on_path:
                 continue
-            if _is_user_instance(val) and _next_attr(val) is None:
+            if _is_user_instance(val) and not _is_node(val):
                 visit(f"{path}.{attr}", val, depth + 1, on_path | {id(val)})
 
     for key, value in locals_dict.items():
         if key.startswith("__"):
             continue
-        if _is_user_instance(value) and _next_attr(value) is None:
+        if _is_user_instance(value) and not _is_node(value):
             visit(key, value, 0, {id(value)})
     return found
 
@@ -425,7 +474,7 @@ def _linked_list_snapshot(locals_dict, allow_empty=False):
                 break
             index[nid] = len(items)
             visited.add(nid)
-            items.append({"v": _node_value(node), "ptrs": ptrs.get(nid, [])})
+            items.append({"v": _node_value(node), "ptrs": ptrs.get(nid, []), "id": _node_id(node)})
             node = getattr(node, attr, None)
         chains.append({"nodes": items, "tail": tail, "cycle_to": cycle_to})
 
@@ -486,19 +535,281 @@ def _split_by_wrapper(wrappers, named, null_ptrs, chains):
     return result
 
 
-def _stack_locals(frame):
-    """Locals of the running frame merged with those of every caller inside
-    the traced snippet (outermost first, inner frames win on a name clash).
-    This keeps a list visible while execution is inside a helper such as a
-    node's __init__, instead of the diagram blinking in and out."""
+def _frame_chain(frame):
+    """The running frame and its callers inside the traced snippet, innermost first."""
     chain = []
     while frame is not None and frame.f_code.co_filename == TRACE_FILENAME:
         chain.append(frame)
         frame = frame.f_back
+    return chain
+
+
+def _stack_locals(frame, chain=None):
+    """Locals of the running frame merged with those of every caller inside
+    the traced snippet (outermost first, inner frames win on a name clash).
+    This keeps a list visible while execution is inside a helper such as a
+    node's __init__, instead of the diagram blinking in and out."""
+    if chain is None:
+        chain = _frame_chain(frame)
     merged = {}
     for f in reversed(chain):
         merged.update(dict(f.f_locals))
     return merged
+
+
+# ---- binary trees -----------------------------------------------------------
+
+def _tree_value_key(value):
+    """Comparable form of a node value / list item, for matching them up."""
+    try:
+        return json.dumps(_json_safe(value), sort_keys=True)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+class _TreeState:
+    """What the tree drawing remembers between steps of one run: the search
+    path and the traversal order inside the current top-level call, and the
+    lengths of the lists seen last step (a list that grew by one node value
+    means that node was just visited)."""
+
+    def __init__(self):
+        self.op = None
+        self.path = []
+        self.visit = []
+        self.lens = {}
+
+    def start(self, op_id):
+        if op_id != self.op:
+            self.op = op_id
+            self.path = []
+            self.visit = []
+
+
+def _tree_snapshot(chain, state, op_id, output_text, allow_empty=False, returning=None):
+    """Returns {label: tree snapshot, ...} when the call stack holds a binary
+    tree (a node with left/right, or a wrapper whose `root` is one or None),
+    else None.
+
+    Pointers are read frame by frame instead of from the merged locals: in a
+    recursive insert(root, key) every frame has its own `root`, and the
+    innermost one (a subtree) must not be mistaken for the real root.
+      - the real root: a wrapper's root (self.root, t.root) seen from the
+        outermost frame, else a tree-node variable of the outermost frame
+      - ptrs: the running frame's variables (node, cur, parent ...) plus the
+        root label, so the page can show where the code is looking
+      - loose: nodes reachable from some frame but not from the root: a node
+        built but not linked in yet, or one just unlinked by delete. A node
+        being returned (return TreeNode(key)) counts as held, so it doesn't
+        vanish for the one step between its return and its assignment.
+    The snapshot:
+      {"kind": "tree", "root": id | None, "nodes": {id: {"v", "l", "r", "ptrs"}},
+       "loose": [id, ...], "focus": [id, ...], "path": [id, ...],
+       "visit": [id, ...], "null_ptrs": [name, ...], "truncated": bool}
+    """
+    if not chain:
+        return None
+    inner = chain[0]
+    frames = list(reversed(chain))  # outermost first
+    root_label, root_node, have_root = None, None, False
+    seen_wrappers = set()
+    inner_ptrs = []    # (name, node) in the running frame
+    held = []          # nodes any frame holds, outermost first
+    null_ptrs = []
+
+    for depth, f in enumerate(frames):
+        local = dict(f.f_locals)
+        outermost = depth == 0
+        for path, obj in _reachable_objects(local):
+            if id(obj) in seen_wrappers:
+                continue
+            for attr in TREE_ROOT_ATTRS:
+                value = obj.__dict__.get(attr, _MISSING)
+                if value is _MISSING or not (value is None or _is_tree_node(value)):
+                    continue
+                seen_wrappers.add(id(obj))
+                if not have_root:
+                    root_label, root_node, have_root = f"{path}.{attr}", value, True
+                elif value is not None:
+                    held.append(value)
+        for key, value in local.items():
+            if key.startswith("__"):
+                continue
+            if _is_tree_node(value):
+                held.append(value)
+                if f is inner:
+                    inner_ptrs.append((key, value))
+            elif value is None and f is inner:
+                null_ptrs.append(key)
+        if outermost and not have_root:
+            # free-form code: a variable of the outermost frame is the tree
+            named = [(k, v) for k, v in local.items()
+                     if not k.startswith("__") and (_is_tree_node(v) or
+                                                    (v is None and k in ("root", "tree")))]
+            named.sort(key=lambda kv: kv[0] not in ("root", "tree"))
+            if named:
+                root_label, root_node, have_root = named[0][0], named[0][1], True
+
+    if _is_tree_node(returning):
+        held.append(returning)
+    # the running frame's own `root` (a recursive call's subtree) is renamed
+    # so it can't be confused with the real root's label
+    if root_label and len(frames) > 1:
+        fn = inner.f_code.co_name
+        inner_ptrs = [(f"{k} ({fn})" if k == root_label else k, v) for k, v in inner_ptrs]
+        null_ptrs = [f"{k} ({fn})" if k == root_label else k for k in null_ptrs]
+    if not have_root and not held:
+        return None
+    if not held and root_node is None and not allow_empty:
+        return None
+    if root_node is None and have_root and root_label not in null_ptrs:
+        null_ptrs.insert(0, root_label)
+
+    nodes = {}
+    truncated = [False]
+
+    def add_tree(start):
+        """Walk a (sub)tree, iteratively so a long chain can't hit the recursion limit."""
+        stack = [start]
+        while stack:
+            node = stack.pop()
+            nid = _node_id(node)
+            if nid in nodes:
+                continue
+            if len(nodes) >= MAX_NODES:
+                truncated[0] = True
+                continue
+            children = []
+            entry = {"v": _node_value(node), "l": None, "r": None, "ptrs": []}
+            for attr, side in (("left", "l"), ("right", "r")):
+                child = getattr(node, attr, None)
+                if _is_tree_node(child):
+                    entry[side] = _node_id(child)
+                    children.append(child)
+            nodes[nid] = entry
+            stack.extend(reversed(children))
+
+    root_id = None
+    if root_node is not None:
+        root_id = _node_id(root_node)
+        add_tree(root_node)
+    in_tree = set(nodes)
+    loose = []
+    for node in held:
+        nid = _node_id(node)
+        if nid not in nodes:
+            add_tree(node)
+            if nid in nodes:
+                loose.append(nid)
+    # a loose node that is the child of another loose node isn't its own tree
+    children = {c for n in nodes.values() for c in (n["l"], n["r"]) if c}
+    loose = [nid for nid in loose if nid not in children]
+
+    if root_id is not None and root_id in nodes:
+        nodes[root_id]["ptrs"].append(root_label)
+    focus = []
+    for name, node in inner_ptrs:
+        nid = _node_id(node)
+        if nid in nodes:
+            if name not in nodes[nid]["ptrs"]:
+                nodes[nid]["ptrs"].append(name)
+            if nid not in focus:
+                focus.append(nid)
+
+    # search path and traversal order within the current call; top-level
+    # code isn't one call, so there the path is just where it looks now
+    state.start(op_id)
+    if op_id is None:
+        state.path = []
+    for nid in focus:
+        # only nodes already in the tree: a new node joins the path once linked
+        if nid in in_tree and nid not in state.path:
+            state.path.append(nid)
+    by_value = {}
+    for nid, n in nodes.items():
+        by_value.setdefault(_tree_value_key(n["v"]), []).append(nid)
+
+    def visited(value_key):
+        candidates = by_value.get(value_key, [])
+        pick = next((n for n in focus if n in candidates), None)
+        if pick is None:
+            pick = next((n for n in candidates if n not in state.visit), None)
+        if pick is not None:
+            state.visit.append(pick)
+
+    for lst in _watched_lists(chain):
+        size = len(lst)
+        before = state.lens.get(id(lst))
+        state.lens[id(lst)] = size
+        if before is None:
+            _run_ids.keep.append(lst)  # keep its id() from being reused
+        elif size == before + 1:
+            visited(_tree_value_key(lst[-1]))
+    for token in output_text.split():
+        for nid in focus:
+            if str(nodes[nid]["v"]) == token:
+                visited(_tree_value_key(nodes[nid]["v"]))
+                break
+
+    label = root_label or (inner_ptrs[0][0] if inner_ptrs else "tree")
+    return {label: {
+        "kind": "tree",
+        "root": root_id,
+        "nodes": nodes,
+        "loose": loose,
+        "focus": focus,
+        "path": [n for n in state.path if n in nodes],
+        "visit": [n for n in state.visit if n in nodes],
+        "null_ptrs": null_ptrs,
+        "truncated": truncated[0],
+    }}
+
+
+_MISSING = object()
+
+
+def _watched_lists(chain):
+    """Lists the traversal might be collecting values in: list variables in
+    any traced frame and list attributes of the objects they reach
+    (self.result). Lists of nodes (a BFS queue) are skipped."""
+    found, seen = [], set()
+
+    def consider(value):
+        if isinstance(value, (list, collections.deque)) and id(value) not in seen:
+            seen.add(id(value))
+            if not any(_is_node(v) for v in value):
+                found.append(value)
+
+    for f in chain:
+        local = dict(f.f_locals)
+        for key, value in local.items():
+            if not key.startswith("__"):
+                consider(value)
+        for _, obj in _reachable_objects(local, max_depth=1):
+            for attr, value in obj.__dict__.items():
+                if not attr.startswith("__"):
+                    consider(value)
+    return found
+
+
+def _tree_frontier(frame_locals):
+    """{name: [node, ...]} for lists/deques of tree nodes in the running frame,
+    e.g. the queue of a level-order walk or the stack of an iterative DFS.
+    An empty one is kept when its name says it is a queue or stack."""
+    result = {}
+    for key, value in frame_locals.items():
+        if key.startswith("__"):
+            continue
+        items = _seq_items(value)
+        if items is None:
+            continue
+        if items and all(_is_tree_node(v) for v in items):
+            result[key] = [_json_safe(v) for v in items[:MAX_NODES]]
+        elif not items:
+            short = key.lower()
+            if short in SEQ_NAMES["queue"] + SEQ_NAMES["stack"] or "queue" in short or "stack" in short:
+                result[key] = []
+    return result
 
 
 def _array_snapshot(frame_locals, stack_locals=None, hint=""):
@@ -583,10 +894,19 @@ def _array_snapshot(frame_locals, stack_locals=None, hint=""):
     return result or None
 
 
-def _guess_structure_snapshot(frame_locals, stack_locals, previous=None, hint=""):
-    """Linked structure (looked for across the whole call stack) wins; otherwise
-    an array/list in the running frame; otherwise keep showing the last
-    structure so the panel doesn't go blank between frames."""
+def _guess_structure_snapshot(frame_locals, stack_locals, previous=None, hint="",
+                              chain=None, tree_state=None, op_id=None, output_text="",
+                              returning=None):
+    """A binary tree (when the dropdown says tree, or nothing linear is
+    around) or a linked structure, looked for across the whole call stack,
+    wins; otherwise an array/list in the running frame; otherwise keep
+    showing the last structure so the panel doesn't go blank between frames."""
+    tree = None
+    if chain is not None and tree_state is not None:
+        tree = _tree_snapshot(chain, tree_state, op_id, output_text,
+                              allow_empty=hint == "tree", returning=returning)
+    if tree is not None and hint == "tree":
+        return {**tree, **_tree_frontier(frame_locals)}
     linked = _linked_list_snapshot(
         stack_locals, allow_empty=hint in ("linked_list", "stack", "queue")
     )
@@ -595,11 +915,13 @@ def _guess_structure_snapshot(frame_locals, stack_locals, previous=None, hint=""
     if linked is not None:
         label, snapshot = linked
         return {label: snapshot}
+    if tree is not None:
+        return {**tree, **_tree_frontier(frame_locals)}
     array = _array_snapshot(frame_locals, stack_locals, hint)
     if array is not None:
         return array
     if previous is not None and (
-        hint in ("linked_list", "stack", "queue")
+        hint in ("linked_list", "stack", "queue", "tree")
         or isinstance(next(iter(previous.values())), dict)
     ):
         return previous
@@ -632,6 +954,22 @@ def _tracks_returns(code):
     )
 
 
+def _starts_operation(frame):
+    """True for a function call made from outside the student's functions:
+    from Kodo's driver (t.insert(50)) or from top-level code. Everything that
+    runs until it returns belongs to that operation (helpers, recursion)."""
+    code = frame.f_code
+    if not code.co_flags & 0x01 or code.co_name.startswith("<"):
+        return False
+    back = frame.f_back
+    return not (
+        back is not None
+        and back.f_code.co_filename == TRACE_FILENAME
+        and back.f_code.co_name != "<module>"
+        and back.f_code.co_flags & 0x01
+    )
+
+
 def _cap(value, limit=600):
     """Keep one recorded argument/return value from bloating the stored trace."""
     try:
@@ -661,6 +999,10 @@ def run_traced_code(source_code, data_structure="", driver=None):
     last_linked = [None]    # most recent structure snapshot, reused when a frame has none
     call_args = {}          # id(frame) -> arguments the function was called with
     raised = set()          # frames currently unwinding because of an exception
+    ops = {}                # id(frame) -> the top-level call it starts: {"id", "fn", "args"}
+    op_counter = [0]
+    tree_state = _TreeState()
+    _reset_ids()
 
     def captured_print(*args, **kwargs):
         sep = kwargs.get("sep", " ")
@@ -671,20 +1013,27 @@ def run_traced_code(source_code, data_structure="", driver=None):
             raise TraceLimitExceeded("Too much output printed — stopped to avoid overload.")
         output_buffer.append(text)
 
-    def flush(frame):
+    def flush(frame, returning=None):
         line = pending.pop(id(frame), None)
         if line is not None:
             output_text = "".join(output_buffer)
             output_buffer.clear()
+            chain = _frame_chain(frame)
+            op = next((ops[id(f)] for f in reversed(chain) if id(f) in ops), None)
             structure = _guess_structure_snapshot(
-                frame.f_locals, _stack_locals(frame), last_linked[0], data_structure
+                frame.f_locals, _stack_locals(frame, chain), last_linked[0], data_structure,
+                chain=chain, tree_state=tree_state,
+                op_id=op["id"] if op else None, output_text=output_text,
+                returning=returning,
             )
             if structure:
                 last_linked[0] = structure
+            variables = {**_snapshot_variables(frame.f_locals), "__frame__": _frame_label(frame)}
+            if op is not None:
+                variables["__call__"] = op
             step = {
                 "line_number": line,
-                "variables": {**_snapshot_variables(frame.f_locals),
-                              "__frame__": _frame_label(frame)},
+                "variables": variables,
                 "structure": structure,
                 "output": output_text,
             }
@@ -724,6 +1073,17 @@ def run_traced_code(source_code, data_structure="", driver=None):
             return None
 
         if event == "call":
+            if _starts_operation(frame):
+                op_counter[0] += 1
+                ops[id(frame)] = {
+                    "id": op_counter[0],
+                    "fn": getattr(frame.f_code, "co_qualname", frame.f_code.co_name),
+                    "args": {
+                        key: _cap(_json_safe(value), 120)
+                        for key, value in frame.f_locals.items()
+                        if not key.startswith("__") and key not in ("self", "cls")
+                    },
+                }
             if _tracks_returns(frame.f_code):
                 call_args[id(frame)] = {
                     key: _cap(_json_safe(value))
@@ -750,7 +1110,8 @@ def run_traced_code(source_code, data_structure="", driver=None):
             raised.add(id(frame))
 
         elif event == "return":
-            flushed = flush(frame)
+            flushed = flush(frame, arg if id(frame) not in raised else None)
+            ops.pop(id(frame), None)
             args_at_call = call_args.pop(id(frame), None)
             unwinding = id(frame) in raised
             raised.discard(id(frame))
@@ -784,6 +1145,7 @@ def run_traced_code(source_code, data_structure="", driver=None):
         error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     finally:
         sys.settrace(None)
+        _reset_ids()  # let the run's objects go
 
     return steps, error_message
 
@@ -828,4 +1190,4 @@ def uncalled_hint(source_code, steps):
         f"Nothing ran inside your functions ({names}). The code only defines "
         f"them, so the trace stops after the definitions. Add a call such as "
         f"{functions[0].name}() at the end, with no indentation, then trace again."
-    )
+    )
