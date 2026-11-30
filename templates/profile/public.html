@@ -2,7 +2,8 @@
 {% extends "shared/base.html" %}
 {% load static %}
 {% block title %}{{ card_user.username }} — Kodo{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profile/profile.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/profile/profile.css' %}">
+<link rel="stylesheet" href="{% static 'css/connections/connections.css' %}">{% endblock %}
 {% block content %}
 
 <section class="profile">
@@ -10,10 +11,12 @@
     {% if is_owner %}
       <p class="profile__eyebrow mono">this is how other users see your profile</p>
     {% else %}
-      <p class="profile__eyebrow mono"><a href="{% url 'user_search' %}">people</a> / {{ card_user.username }}</p>
+      <p class="profile__eyebrow mono"><a href="{% url 'connections' %}">connections</a> / {{ card_user.username }}</p>
     {% endif %}
     {% include "profile/_card.html" with mode="public" %}
   </div>
 </section>
+
+{% if connection_state %}{% include "connections/_action_script.html" %}{% endif %}
 
 {% endblock %}
