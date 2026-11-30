@@ -1,0 +1,142 @@
+<!-- templates/connections/connections.html -->
+{% extends "shared/base.html" %}
+{% load static %}
+{% block title %}Connections — Kodo{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/profile/profile.css' %}">
+<link rel="stylesheet" href="{% static 'css/connections/connections.css' %}">
+{% endblock %}
+{% block content %}
+
+<section class="connections">
+  <div class="container">
+    <header class="connections__head">
+      <h1 class="connections__title">Connections</h1>
+      <p class="connections__sub mono">find other Kodo users and manage who you're connected with</p>
+    </header>
+
+    <div class="connections__layout">
+
+      {# A. Discover people #}
+      <section class="conn-panel connections__discover" aria-labelledby="discover-title">
+        <div class="conn-panel__head">
+          <h2 class="conn-panel__title mono" id="discover-title">discover people</h2>
+        </div>
+        <form method="get" action="{% url 'connections' %}" class="user-search" role="search" id="conn-search">
+          <label class="sr-only" for="conn-search-q">Search users by username</label>
+          <input type="search" name="q" id="conn-search-q" class="user-search__input" placeholder="search by username" value="{{ query }}" maxlength="150" autocomplete="off" spellcheck="false" aria-controls="conn-results">
+          <button type="submit" class="btn btn--ghost btn--sm">Search</button>
+        </form>
+        <p class="conn-status mono" id="conn-search-status" role="status" aria-live="polite"></p>
+        <div class="conn-results" id="conn-results" aria-live="polite">
+          {% include "connections/_results.html" %}
+        </div>
+      </section>
+
+      {# B. My connections #}
+      <section class="conn-panel connections__mine" aria-labelledby="mine-title">
+        <div class="conn-panel__head">
+          <h2 class="conn-panel__title mono" id="mine-title">my connections</h2>
+          <span class="conn-count mono">{{ connections|length }}</span>
+        </div>
+        {% if connections %}
+          <ul class="conn-list">
+            {% for item in connections %}
+              {% include "connections/_person.html" with person=item.person state="connected" %}
+            {% endfor %}
+          </ul>
+        {% else %}
+          <div class="conn-empty">
+            {% include "shared/icon.html" with name="users" %}
+            <p class="conn-empty__title">No connections yet</p>
+            <p class="conn-empty__text">Search for a classmate above and send a request. They show up here once they accept.</p>
+          </div>
+        {% endif %}
+      </section>
+
+      {# C. Connection requests #}
+      <section class="conn-panel connections__requests" aria-labelledby="requests-title">
+        <div class="conn-panel__head">
+          <h2 class="conn-panel__title mono" id="requests-title">connection requests</h2>
+        </div>
+
+        <h3 class="conn-subhead mono" id="incoming-title">incoming <span class="conn-count conn-count--accent">{{ incoming|length }}</span></h3>
+        {% if incoming %}
+          <ul class="conn-list conn-list--pending" aria-labelledby="incoming-title">
+            {% for item in incoming %}
+              {% include "connections/_person.html" with person=item.person state="incoming" row=item.row %}
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="conn-hint">No requests waiting for you.</p>
+        {% endif %}
+
+        <h3 class="conn-subhead mono" id="outgoing-title">outgoing <span class="conn-count">{{ outgoing|length }}</span></h3>
+        {% if outgoing %}
+          <ul class="conn-list conn-list--pending" aria-labelledby="outgoing-title">
+            {% for item in outgoing %}
+              {% include "connections/_person.html" with person=item.person state="outgoing" row=item.row %}
+            {% endfor %}
+          </ul>
+        {% else %}
+          <p class="conn-hint">You have no pending requests.</p>
+        {% endif %}
+        <p class="conn-note">Pending requests aren't connections yet. Connected people appear under My connections.</p>
+      </section>
+
+    </div>
+  </div>
+</section>
+
+{% include "connections/_action_script.html" %}
+<script>
+  /* Live search: results update as you type (after a short pause). The
+     form still works as a normal GET search without JS. */
+  (function () {
+    var form = document.getElementById("conn-search");
+    var input = document.getElementById("conn-search-q");
+    var region = document.getElementById("conn-results");
+    var status = document.getElementById("conn-search-status");
+    if (!form || !input || !region || !window.fetch) return;
+    var timer = null;
+    var controller = null;
+    var lastQuery = input.value.trim();
+
+    function run(query) {
+      if (controller) controller.abort();
+      controller = window.AbortController ? new AbortController() : null;
+      region.setAttribute("aria-busy", "true");
+      status.textContent = query ? "Searching…" : "";
+      var url = form.action + "?partial=results&q=" + encodeURIComponent(query);
+      fetch(url, { credentials: "same-origin", signal: controller ? controller.signal : undefined, headers: { "X-Requested-With": "fetch" } })
+        .then(function (response) {
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          return response.text();
+        })
+        .then(function (html) {
+          region.innerHTML = html;
+          region.removeAttribute("aria-busy");
+          status.textContent = "";
+          try {
+            var pageUrl = form.action + (query ? "?q=" + encodeURIComponent(query) : "");
+            history.replaceState(null, "", pageUrl);
+          } catch (e) { /* history blocked: the page still works */ }
+        })
+        .catch(function (error) {
+          if (error && error.name === "AbortError") return;
+          region.removeAttribute("aria-busy");
+          status.textContent = "Couldn't search right now. Press Search to try again.";
+        });
+    }
+
+    input.addEventListener("input", function () {
+      var query = input.value.trim();
+      if (query === lastQuery) return;
+      lastQuery = query;
+      clearTimeout(timer);
+      timer = setTimeout(function () { run(query); }, 250);
+    });
+  })();
+</script>
+
+{% endblock %}
