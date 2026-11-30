@@ -1,5 +1,5 @@
-{% comment %} templates/profile/_search_form.html: username search, used on the profile, search and not-found pages. {% endcomment %}
-<form method="get" action="{% url 'user_search' %}" class="user-search" role="search">
+{% comment %} templates/profile/_search_form.html: username search on the not-found page. It searches on the Connections page. {% endcomment %}
+<form method="get" action="{% url 'connections' %}" class="user-search" role="search">
   <label class="sr-only" for="user-search-q">Search users by username</label>
   <input type="search" name="q" id="user-search-q" class="user-search__input" placeholder="search by username" value="{{ query|default:'' }}" maxlength="150" autocomplete="off">
   <button type="submit" class="btn btn--ghost btn--sm">Search</button>
