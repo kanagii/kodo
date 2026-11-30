@@ -1,10 +1,14 @@
 # apps/tracer/tests.py
 import json
 
+import os
+from unittest import mock
+
 from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from . import sandbox
 from .engine import run_traced_code
 from .models import Code, TraceSession
 from .starters import STARTERS, driver_for
@@ -389,3 +393,143 @@ class LinkedNodeIdTests(TestCase):
         first = steps[0]["structure"]["head"]["chains"][0]["nodes"]
         last = steps[-1]["structure"]["head"]["chains"][0]["nodes"]
         self.assertEqual([n["id"] for n in last[1:]], [n["id"] for n in first])
+
+
+# ---- sandbox ----------------------------------------------------------------
+# Known ways out of the restricted builtins. Each must be refused before it runs.
+ESCAPES = {
+    "format_lookup": 'print("{0.__init__.__globals__[sys]}".format(Node))',
+    "format_alias": 'f = "{0.__init__}".format\nprint(f(Node))',
+    "format_map": 'print("{x.__init__}".format_map({"x": Node}))',
+    "subclasses": "print(().__class__.__base__.__subclasses__())",
+    "function_globals": "print(Node.__init__.__globals__)",
+    "generator_frame": "def g():\n    yield 1\nprint(g().gi_frame.f_back)",
+    "traceback_frame": "try:\n    1 / 0\nexcept Exception as e:\n    print(e.__traceback__.tb_frame)",
+    "builtins_name": "print(__builtins__)",
+    "import_loader": "from math import __loader__",
+    "module_dict": "import math\nprint(math.__dict__)",
+    "match_class_attr": "match Node:\n    case object(__class__=c):\n        pass",
+    "match_format": 'match "":\n    case str(format=f):\n        pass',
+    "getattribute": 'print(Node.__getattribute__(Node, "__init__"))',
+    "fstring": 'print(f"{Node.__init__.__globals__}")',
+    "fullwidth_letters": "print(Node.__init__.__\uff47lobals__)",
+    "coroutine_frame": "async def a():\n    pass\nprint(a().cr_frame)",
+    "class_cell": "class A:\n    def m(self):\n        return __class__",
+    # case F(f) reads F.__match_args__ names off the subject: here str.format
+    "match_args": (
+        "class F(str):\n    __match_args__ = ('format',)\n"
+        "match F('{0.__init__}'):\n    case F(f):\n        print(f(Node))"
+    ),
+}
+
+
+class SourceCheckTests(TestCase):
+    def test_escapes_are_refused_before_running(self):
+        for name, code in ESCAPES.items():
+            with self.subTest(name):
+                steps, error = run_traced_code(code)
+                self.assertEqual(steps, [])
+                self.assertIn("Kodo doesn't allow", error)
+
+    def test_ordinary_student_code_still_runs(self):
+        code = (
+            "class Base:\n"
+            "    def __init__(self):\n"
+            "        self.__items = []\n"
+            "class Stack(Base):\n"
+            "    def __init__(self):\n"
+            "        super().__init__()\n"
+            "        self._size = 0\n"
+            "    def __len__(self):\n"
+            "        return self._size\n"
+            "    def __repr__(self):\n"
+            "        return 'Stack'\n"
+            "if __name__ == '__main__':\n"
+            "    s = Stack()\n"
+            "    print(len(s), repr(s), Stack.__name__)\n"
+        )
+        steps, error = run_traced_code(code)
+        self.assertIsNone(error)
+        self.assertEqual("".join(step["output"] for step in steps), "0 Stack Stack\n")
+
+    def test_math_has_no_private_names(self):
+        steps, error = run_traced_code("import math\nprint(math.sqrt(16), math.pi > 3)")
+        self.assertIsNone(error)
+        steps, error = run_traced_code("from math import _x")
+        self.assertIn("cannot import", error)
+
+    def test_starter_templates_pass_the_check(self):
+        for key, starter in STARTERS.items():
+            with self.subTest(key):
+                code = starter["code"] if isinstance(starter, dict) else starter
+                _, error = run_traced_code(code, key, driver_for(code, key))
+                self.assertNotIn("Kodo doesn't allow", error or "")
+
+    def test_long_code_refused(self):
+        _, error = run_traced_code("x = 1\n" * 5000)
+        self.assertIn("too long", error)
+
+
+class IsolatedRunTests(TestCase):
+    def test_same_result_as_in_process(self):
+        code = "items = [3, 1, 2]\nitems.sort()\nprint(items)\n"
+        self.assertEqual(sandbox.run_isolated(code, "array"), run_traced_code(code, "array"))
+
+    def test_child_gets_no_environment(self):
+        with mock.patch.dict(os.environ, {"DB_PASSWORD": "not-for-children"}):
+            env = sandbox._child_env()
+        self.assertNotIn("DB_PASSWORD", env)
+        self.assertLessEqual(set(env), {"SYSTEMROOT"})
+
+    def test_hang_in_c_code_is_killed(self):
+        # a lock that waits forever: the engine's own time check never runs
+        code = "import queue\nq = queue.Queue()\nq.mutex.acquire()\nq.mutex.acquire()\n"
+        with mock.patch.object(sandbox, "HARD_TIMEOUT", 2):
+            steps, error = sandbox.run_isolated(code)
+        self.assertEqual(steps, [])
+        self.assertIn("took too long", error)
+
+
+    def test_swallowed_step_limit_is_killed(self):
+        # once the engine's limit exception is swallowed, Python turns tracing
+        # off and the loop runs unchecked; only the kill timeout stops it
+        code = (
+            "while True:\n"
+            "    try:\n"
+            "        while True:\n"
+            "            pass\n"
+            "    except:\n"
+            "        pass\n"
+        )
+        with mock.patch.object(sandbox, "HARD_TIMEOUT", 2):
+            steps, error = sandbox.run_isolated(code)
+        self.assertIn("took too long", error)
+
+    def test_except_exception_does_not_swallow_the_limit(self):
+        code = "while True:\n    try:\n        while True:\n            pass\n    except Exception:\n        pass\n"
+        _, error = run_traced_code(code)
+        self.assertIn("Stopped after", error)
+
+
+class TraceThrottleTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user("ana", password="pass12345!")
+        self.client.force_login(self.user)
+
+    def test_eleventh_trace_in_a_minute_is_refused(self):
+        code = Code.objects.create(user=self.user, title="t", source_code="x = 1", data_structure="array")
+        for _ in range(10):
+            TraceSession.objects.create(code=code)
+        response = self.client.post(reverse("tracer_editor"), {
+            "code": "x = 1", "data_structure": "array",
+        })
+        self.assertContains(response, "a lot of traces")
+        self.assertEqual(TraceSession.objects.count(), 10)
+
+    def test_trace_runs_through_the_sandbox(self):
+        with mock.patch("apps.tracer.views.run_isolated", wraps=sandbox.run_isolated) as run:
+            response = self.client.post(reverse("tracer_editor"), {
+                "code": "x = 1\n", "data_structure": "array",
+            })
+        self.assertEqual(response.status_code, 302)
+        run.assert_called_once()
