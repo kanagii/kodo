@@ -5,8 +5,19 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.http import require_POST
 
 from .models import Code, TraceSession, TraceStep, DATA_STRUCTURE_CHOICES, COMPLEXITY_CHOICES
-from .complexity import estimate_complexity
-from .engine import run_traced_code
+from .complexity import analyze_complexity, estimate_complexity
+from .engine import run_traced_code, uncalled_hint
+from .starters import STARTERS, driver_for, driver_problem, editor_starters
+
+
+def _editor_context(data_structure="", code=""):
+    return {
+        "data_structure_choices": DATA_STRUCTURE_CHOICES,
+        "complexity_choices": COMPLEXITY_CHOICES,
+        "starters": editor_starters(),
+        "selected_structure": data_structure,
+        "code": code,
+    }
 
 
 @login_required
@@ -18,12 +29,13 @@ def editor(request):
         predicted_time = request.POST.get("predicted_time", "")
         predicted_space = request.POST.get("predicted_space", "")
 
+        if data_structure not in STARTERS:
+            messages.error(request, "Pick a data structure first.")
+            return render(request, "tracer/editor.html", _editor_context("", source_code))
+
         if not source_code.strip():
-            messages.error(request, "Paste some code first.")
-            return render(request, "tracer/editor.html", {
-                "data_structure_choices": DATA_STRUCTURE_CHOICES,
-                "complexity_choices": COMPLEXITY_CHOICES,
-            })
+            messages.error(request, "Write some code first.")
+            return render(request, "tracer/editor.html", _editor_context(data_structure))
 
         code_obj = Code.objects.create(
             user=request.user,
@@ -32,7 +44,9 @@ def editor(request):
             data_structure=data_structure,
         )
 
-        steps, error_message = run_traced_code(source_code)
+        # Starter templates get Kodo's driver; code that calls itself gets none.
+        driver = driver_for(source_code, data_structure)
+        steps, error_message = run_traced_code(source_code, data_structure, driver)
 
         # Only estimate Big-O for code that ran cleanly; a crashed or
         # cut-off trace would give a misleading result.
@@ -69,10 +83,7 @@ def editor(request):
 
         return redirect("tracer_session_detail", session_id=session.id)
 
-    return render(request, "tracer/editor.html", {
-        "data_structure_choices": DATA_STRUCTURE_CHOICES,
-        "complexity_choices": COMPLEXITY_CHOICES,
-    })
+    return render(request, "tracer/editor.html", _editor_context())
 
 
 @login_required
@@ -94,11 +105,25 @@ def session_detail(request, session_id):
     ]
     source_lines = session.code.source_code.splitlines()
 
+    # Big-O reasons for any trace that ran cleanly. Also shown when there is no
+    # label, e.g. a function that calls itself forever gets a reason but no Big-O.
+    complexity_notes = None
+    if not session.error_message:
+        notes = analyze_complexity(session.code.source_code)
+        if notes["time_why"]:
+            complexity_notes = notes
+
     return render(request, "tracer/session_detail.html", {
         "session": session,
         "steps": steps_qs,
         "steps_data": steps_data,
         "source_lines": source_lines,
+        "complexity_notes": complexity_notes,
+        "uncalled_hint": None if session.error_message else (
+            driver_problem(session.code.source_code, session.code.data_structure)
+            or uncalled_hint(session.code.source_code, steps_data)
+        ),
+        "driver": driver_for(session.code.source_code, session.code.data_structure),
         "time_match": _match(session.predicted_time_complexity, session.actual_time_complexity),
         "space_match": _match(session.predicted_space_complexity, session.actual_space_complexity),
     })
@@ -134,4 +159,4 @@ def history(request):
         .select_related("code")
         .order_by("-traced_at")
     )
-    return render(request, "tracer/history.html", {"sessions": sessions})
+    return render(request, "tracer/history.html", {"sessions": sessions})
