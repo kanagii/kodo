@@ -12,7 +12,7 @@
     <div class="profile__header">
       <div>
         <h1>Trace your code</h1>
-        <div class="profile__meta mono">paste it, guess the complexity, then run it</div>
+        <div class="profile__meta mono">pick a structure, fill in the template, guess the complexity, then run it</div>
       </div>
     </div>
 
@@ -21,9 +21,23 @@
       <div class="tracer-editor__grid">
 
         <div class="tracer-editor__code-panel">
+          <fieldset class="ds-picker">
+            <legend class="ds-picker__legend mono">1 · pick a data structure</legend>
+            <div class="ds-picker__options">
+              {% for key, starter in starters.items %}
+                <label class="ds-picker__option">
+                  <input type="radio" name="data_structure" value="{{ key }}" class="ds-picker__input"
+                         {% if key == selected_structure %}checked{% endif %} required>
+                  <span class="ds-picker__label mono">{{ starter.label }}</span>
+                </label>
+              {% endfor %}
+            </div>
+          </fieldset>
+
           <div class="tracer-editor__code-toolbar">
-            <span class="mono tracer-editor__code-label">your code</span>
+            <span class="mono tracer-editor__code-label">2 · your code</span>
             <span class="mono tracer-editor__code-hint">python only · tab to indent · brackets auto-close</span>
+            <button type="button" id="reset-template" class="btn btn--ghost btn--sm tracer-editor__reset" hidden>Reset to template</button>
           </div>
           <div class="tracer-editor__code-wrap">
             <div class="tracer-editor__gutter" id="code-gutter">1</div>
@@ -31,30 +45,25 @@
               name="code" id="code"
               class="tracer-editor__textarea"
               spellcheck="false"
-              placeholder="def search(arr, target):
-    for i in range(len(arr)):
-        if arr[i] == target:
-            return i
-    return -1"
-              required></textarea>
+              placeholder="Pick a data structure above to load its starter code."
+              disabled
+              required>{{ code }}</textarea>
           </div>
+
+          <details class="trace-driver" id="driver-preview" hidden>
+            <summary class="trace-driver__summary mono">Kodo runs this for you after your code</summary>
+            <pre class="trace-driver__code mono" id="driver-code"></pre>
+            <p class="trace-driver__note">Only your code is traced, not these lines. If your code creates objects or calls functions itself at the bottom, Kodo skips this and runs yours instead.</p>
+          </details>
         </div>
 
         <div class="tracer-editor__sidebar">
 
           <div class="profile__card">
             <h3 class="mono">about this snippet</h3>
-            <div class="field">
+            <div class="field" style="margin-bottom: 0;">
               <label for="title">Title</label>
               <input type="text" name="title" id="title" placeholder="e.g. Binary search v1">
-            </div>
-            <div class="field" style="margin-bottom: 0;">
-              <label for="data_structure">Data structure</label>
-              <select name="data_structure" id="data_structure">
-                {% for key, label in data_structure_choices %}
-                  <option value="{{ key }}">{{ label }}</option>
-                {% endfor %}
-              </select>
             </div>
           </div>
 
@@ -78,7 +87,8 @@
             </div>
           </div>
 
-          <button type="submit" class="btn btn--primary btn--block">Run trace</button>
+          <button type="submit" id="run-trace" class="btn btn--primary btn--block" disabled>Run trace</button>
+          <p class="tracer-editor__run-hint mono" id="run-hint">pick a data structure to start</p>
           <a href="{% url 'tracer_history' %}" class="btn btn--ghost btn--block tracer-editor__history-link">View history</a>
 
         </div>
@@ -385,6 +395,94 @@
       updateGutter();
     }
   });
+})();
+</script>
+
+{{ starters|json_script:"starter-data" }}
+<script>
+/* ---------- Data structure picker + starter templates --------------------
+   The editor and Run button stay disabled until a structure is picked.
+   Picking one loads its starter template. Each structure keeps its own
+   draft, so switching away and back doesn't lose what was typed.
+   ------------------------------------------------------------------------- */
+(function () {
+  const starters = JSON.parse(document.getElementById("starter-data").textContent);
+  const textarea = document.getElementById("code");
+  const radios = document.querySelectorAll(".ds-picker__input");
+  const runButton = document.getElementById("run-trace");
+  const runHint = document.getElementById("run-hint");
+  const resetButton = document.getElementById("reset-template");
+  const driverBox = document.getElementById("driver-preview");
+  const driverCode = document.getElementById("driver-code");
+  if (!textarea || !radios.length) return;
+
+  const drafts = {};
+  let current = "";
+  let resetTimer = null;
+
+  function refreshGutter() {
+    textarea.dispatchEvent(new Event("input"));
+  }
+
+  function enable(key) {
+    current = key;
+    textarea.disabled = false;
+    runButton.disabled = false;
+    runHint.hidden = true;
+    resetButton.hidden = false;
+    driverCode.textContent = starters[key].driver;
+    driverBox.hidden = false;
+  }
+
+  function pick(key) {
+    if (!starters[key] || key === current) return;
+    if (current) drafts[current] = textarea.value;
+    textarea.value = drafts[key] !== undefined ? drafts[key] : starters[key].code;
+    enable(key);
+    disarmReset();
+    refreshGutter();
+    textarea.scrollTop = 0;
+    textarea.focus();
+    textarea.setSelectionRange(0, 0);
+  }
+
+  // "Reset to template" needs a second click within 3s, so one stray click
+  // can't wipe the student's work.
+  function disarmReset() {
+    clearTimeout(resetTimer);
+    resetButton.classList.remove("tracer-editor__reset--armed");
+    resetButton.textContent = "Reset to template";
+  }
+
+  resetButton.addEventListener("click", function () {
+    if (!current) return;
+    if (!resetButton.classList.contains("tracer-editor__reset--armed")) {
+      resetButton.classList.add("tracer-editor__reset--armed");
+      resetButton.textContent = "Click again to reset";
+      resetTimer = setTimeout(disarmReset, 3000);
+      return;
+    }
+    disarmReset();
+    textarea.value = starters[current].code;
+    delete drafts[current];
+    refreshGutter();
+    textarea.focus();
+  });
+
+  radios.forEach(function (radio) {
+    radio.addEventListener("change", function () {
+      if (radio.checked) pick(radio.value);
+    });
+  });
+
+  // Coming back after a form error: keep the code the server sent back,
+  // or load the template if there is none.
+  const checked = document.querySelector(".ds-picker__input:checked");
+  if (checked && starters[checked.value]) {
+    if (!textarea.value.trim()) textarea.value = starters[checked.value].code;
+    enable(checked.value);
+    refreshGutter();
+  }
 })();
 </script>
 
