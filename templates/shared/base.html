@@ -1,45 +1,77 @@
 <!-- templates/shared/base.html -->
 {% load static %}
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" {% if user.is_authenticated %}data-theme="{{ user.profile.theme|default:'kodo-dark' }}" data-code-theme="{{ user.profile.active_code_theme|default:'kodo' }}"{% else %}data-theme="kodo-dark"{% endif %}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Kodo — Know Your Algorithm{% endblock %}</title>
+  <script>
+    /* Theme: logged-in users get the general and codebox themes saved on
+       their profile (set on <html> above). The browser remembers the
+       general theme, so the login and landing pages keep it after logging
+       out instead of flashing the default. Runs before the CSS so there is
+       no flash on load. */
+    (function () {
+      var root = document.documentElement;
+      try {
+        {% if user.is_authenticated %}
+        localStorage.setItem("kodo-theme", root.getAttribute("data-theme"));
+        {% else %}
+        var saved = localStorage.getItem("kodo-theme");
+        if (saved && /^[a-z0-9-]+$/.test(saved)) root.setAttribute("data-theme", saved);
+        {% endif %}
+      } catch (e) { /* storage blocked: keep the server's theme */ }
+    })();
+  </script>
   <link rel="stylesheet" href="{% static 'css/shared/base.css' %}">
   {% block extra_css %}{% endblock %}
 </head>
-<body class="{% if user.is_authenticated %}theme-{{ user.profile.theme }}{% else %}theme-dark{% endif %}">
+<body>
   {% block body %}
   <header class="nav">
     <div class="container nav__row">
-      <a class="nav__logo" href="{% url 'landing' %}">kodo<span>.</span></a>
-      <nav class="nav__links">
-        {% if user.is_authenticated %}
-          <a class="nav__identity" href="{% url 'profile' %}">
+      <a class="nav__logo" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'landing' %}{% endif %}">kodo<span>.</span></a>
+      {% if user.is_authenticated %}
+        {% with current=request.resolver_match.url_name %}
+        <nav class="nav__primary" aria-label="Main">
+          <a class="nav__item{% if current == 'dashboard' %} nav__item--active{% endif %}" href="{% url 'dashboard' %}" data-tooltip="Dashboard"{% if current == 'dashboard' %} aria-current="page"{% endif %}>
+            {% include "shared/icon.html" with name="dashboard" %}<span class="nav__label">Dashboard</span>
+          </a>
+          <a class="nav__item{% if current == 'tracer_editor' %} nav__item--active{% endif %}" href="{% url 'tracer_editor' %}" data-tooltip="Tracer"{% if current == 'tracer_editor' %} aria-current="page"{% endif %}>
+            {% include "shared/icon.html" with name="code" %}<span class="nav__label">Tracer</span>
+          </a>
+          <a class="nav__item{% if current == 'tracer_history' or current == 'tracer_session_detail' %} nav__item--active{% endif %}" href="{% url 'tracer_history' %}" data-tooltip="History"{% if current == 'tracer_history' %} aria-current="page"{% endif %}>
+            {% include "shared/icon.html" with name="history" %}<span class="nav__label">History</span>
+          </a>
+        </nav>
+        <div class="nav__account">
+          <a class="nav__identity{% if current == 'profile' %} nav__identity--active{% endif %}" href="{% url 'profile' %}" title="Profile"{% if current == 'profile' %} aria-current="page"{% endif %}>
             {% if user.profile.avatar %}
               <img class="nav__avatar" src="{{ user.profile.avatar.url }}" alt="">
             {% else %}
-              <span class="nav__avatar nav__avatar--initial mono">{{ user.username|slice:":1"|upper }}</span>
+              <span class="nav__avatar nav__avatar--initial mono" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
             {% endif %}
             <span class="nav__user mono">{{ user.username }}</span>
+            <span class="sr-only">Profile</span>
           </a>
-          <div class="nav__menu">
-            <a class="nav__menu-link" href="{% url 'dashboard' %}">Dashboard</a>
-            <a class="nav__menu-link" href="{% url 'profile' %}">Profile</a>
-            <a class="nav__menu-link" href="{% url 'settings' %}">Settings</a>
-            <a class="nav__menu-link" href="{% url 'tracer_editor' %}">Tracer</a>
-            <a class="nav__menu-link" href="{% url 'tracer_history' %}">History</a>
-          </div>
+          <a class="nav__item nav__item--icon{% if current == 'settings' %} nav__item--active{% endif %}" href="{% url 'settings' %}" aria-label="Settings" data-tooltip="Settings"{% if current == 'settings' %} aria-current="page"{% endif %}>
+            {% include "shared/icon.html" with name="settings" %}
+          </a>
           <form method="post" action="{% url 'logout' %}" class="nav__logout-form">
             {% csrf_token %}
-            <button type="submit" class="btn btn--ghost btn--sm">Log out</button>
+            <button type="submit" class="nav__item nav__item--icon" aria-label="Log out" data-tooltip="Log out">
+              {% include "shared/icon.html" with name="log-out" %}
+            </button>
           </form>
-        {% else %}
+        </div>
+        {% endwith %}
+      {% else %}
+        <nav class="nav__links" aria-label="Account">
           <a class="btn btn--ghost btn--sm" href="{% url 'login' %}">Log in</a>
           <a class="btn btn--primary btn--sm" href="{% url 'register' %}">Get started</a>
-        {% endif %}
-      </nav>
+        </nav>
+      {% endif %}
     </div>
   </header>
 
@@ -59,9 +91,15 @@
     <div class="container footer__row">
       <span>kodo — built solo, tested on real DSA assignments</span>
       <div class="footer__links">
-        <a href="{% url 'landing' %}">Home</a>
-        <a href="{% url 'login' %}">Log in</a>
-        <a href="{% url 'register' %}">Register</a>
+        {% if user.is_authenticated %}
+          <a href="{% url 'dashboard' %}">Dashboard</a>
+          <a href="{% url 'tracer_editor' %}">Tracer</a>
+          <a href="{% url 'tracer_history' %}">History</a>
+        {% else %}
+          <a href="{% url 'landing' %}">Home</a>
+          <a href="{% url 'login' %}">Log in</a>
+          <a href="{% url 'register' %}">Register</a>
+        {% endif %}
       </div>
     </div>
   </footer>
