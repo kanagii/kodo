@@ -73,8 +73,9 @@
         </div>
 
         <div class="profile__card">
-          <h3 class="mono">find people</h3>
-          {% include "profile/_search_form.html" %}
+          <h3 class="mono">connections</h3>
+          <p class="profile__hint">Find other Kodo users and manage your connection requests on the Connections page.</p>
+          <a class="btn btn--ghost btn--sm profile__card-link" href="{% url 'connections' %}">{% include "shared/icon.html" with name="users" %}Open Connections</a>
         </div>
 
       </div>
