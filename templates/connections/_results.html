@@ -1,0 +1,21 @@
+{% comment %}
+  templates/connections/_results.html
+  Discover results. Rendered inside the page, and on its own for live
+  search (?partial=results).
+{% endcomment %}{% if query %}
+  {% if results %}
+    <ul class="conn-list" aria-label="Search results for {{ query }}">
+      {% for item in results %}
+        {% include "connections/_person.html" with person=item.person state=item.state %}
+      {% endfor %}
+    </ul>
+    {% if results|length == 10 %}<p class="conn-hint conn-hint--below">Showing the first 10 matches. Type more of the name to narrow it down.</p>{% endif %}
+  {% else %}
+    <div class="conn-empty conn-empty--inline">
+      <p class="conn-empty__title">No Kodo user matches “{{ query }}”</p>
+      <p class="conn-empty__text">Check the spelling. Usernames are matched by any part of the name.</p>
+    </div>
+  {% endif %}
+{% else %}
+  <p class="conn-hint">Type a username to find other Kodo users.</p>
+{% endif %}
