@@ -1,204 +1,740 @@
 {% extends "shared/base.html" %}
 {% load static %}
 {% block title %}Kodo — Know Your Algorithm{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/landing/landing.css' %}">{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'css/shared/codebox-themes.css' %}">
+<link rel="stylesheet" href="{% static 'css/landing/landing.css' %}">
+{% endblock %}
 {% block content %}
+<div class="landing" id="landing">
 
+<!-- ======================================================================
+     Hero: pitch + interactive linear search demo
+     ====================================================================== -->
 <section class="hero">
-  <div class="container hero__grid">
-    <div>
-      <div class="hero__eyebrow mono">for your code, not the textbook demo</div>
-      <h1>Watch <em>your</em> algorithm think.</h1>
-      <p class="hero__sub">
-        Paste your own DSA code and step through it line by line. The array, list, or tree it's
-        actually using updates live on screen, in sync with the exact line running — so you can
-        finally see what your pointers are doing instead of guessing.
-      </p>
-      <div class="hero__cta">
+  <div class="container">
+    <div class="hero__top">
+      <div class="hero__headline">
+        <div class="hero__eyebrow mono">a python dsa tracer for students</div>
+        <h1 class="hero__title">Watch <em>your</em> algorithm work, line by line.</h1>
+      </div>
+      <div class="hero__pitch">
+        <p class="hero__sub">
+          Kodo runs the Python you write for arrays, linked lists, stacks, queues and trees, then
+          plays it back one step at a time. The running line and the structure it changes stay in
+          sync, so you can see what every index and pointer is doing instead of guessing.
+        </p>
+        <div class="hero__cta">
+          {% if user.is_authenticated %}
+            <a href="{% url 'tracer_editor' %}" class="btn btn--primary">Start tracing</a>
+          {% else %}
+            <a href="{% url 'register' %}" class="btn btn--primary">Start tracing</a>
+          {% endif %}
+          <a href="#how-it-works" class="btn btn--ghost">How Kodo works</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- The demo replays the exact steps Kodo's tracer records for this code
+         (same line order, same variable values). Data lives in DEMO_STEPS below. -->
+    <div class="demo" id="demo" data-code-theme="kodo" role="region" aria-label="Interactive demo: linear search traced step by step">
+      <div class="demo__bar">
+        <span class="demo__file mono">linear_search.py</span>
+        <span class="demo__hint">Press play, or step through it yourself</span>
+        <span class="demo__counter mono" aria-hidden="true">
+          <span class="demo__counter-step">Step <b id="demo-step">1</b> / <span id="demo-total">10</span></span>
+          <span class="demo__counter-line">Line <b id="demo-line">8</b></span>
+        </span>
+      </div>
+
+      <div class="demo__body">
+        <div class="demo__code" aria-label="Python code">
+          <div class="demo__band" id="demo-band" aria-hidden="true"></div>
+          <ol class="demo__lines mono" id="demo-lines"></ol>
+        </div>
+
+        <div class="demo__viz">
+          <div class="demo__viz-head">
+            <span class="demo__struct mono" id="demo-struct">array · arr</span>
+            <span class="demo__target mono">target <b>45</b></span>
+          </div>
+
+          <div class="demo__array" id="demo-array" aria-hidden="true"></div>
+
+          <div class="demo__check demo__check--info mono" id="demo-check" aria-hidden="true"></div>
+          <p class="demo__note" id="demo-note" aria-live="polite"></p>
+
+          <div class="demo__panels">
+            <div class="demo__panel">
+              <div class="demo__panel-label mono">variables <span id="demo-frame">top level</span></div>
+              <dl class="demo__vars mono" id="demo-vars"></dl>
+            </div>
+            <div class="demo__panel">
+              <div class="demo__panel-label mono">console</div>
+              <pre class="demo__console mono" id="demo-console"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="demo__controls">
+        <div class="demo__buttons">
+          <button type="button" class="demo__btn" id="demo-reset" aria-label="Reset" title="Reset">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+          </button>
+          <button type="button" class="demo__btn" id="demo-prev" aria-label="Previous step" title="Previous step">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></svg>
+          </button>
+          <button type="button" class="demo__btn demo__btn--play" id="demo-play" aria-label="Play">
+            <svg class="demo__icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z"/></svg>
+            <svg class="demo__icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16"/><path d="M16 4v16"/></svg>
+            <span class="demo__play-label" id="demo-play-label">Play</span>
+          </button>
+          <button type="button" class="demo__btn" id="demo-next" aria-label="Next step" title="Next step">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg>
+          </button>
+        </div>
+        <div class="demo__track" id="demo-track" role="group" aria-label="Jump to step"></div>
+        <label class="demo__speed mono">
+          <span>speed</span>
+          <select id="demo-speed" aria-label="Playback speed">
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     How Kodo works
+     ====================================================================== -->
+<section class="section" id="how-it-works">
+  <div class="container">
+    <div class="section__head reveal">
+      <div class="section__kicker mono">how it works</div>
+      <h2>From a blank editor to a trace you can scrub through.</h2>
+    </div>
+
+    <ol class="flow">
+      <li class="flow__step reveal">
+        <div class="flow__art" aria-hidden="true">
+          <div class="flow-pick">
+            <span class="flow-pick__chip flow-pick__chip--on mono">Array</span>
+            <span class="flow-pick__chip mono">Linked list</span>
+            <span class="flow-pick__chip mono">Stack</span>
+            <span class="flow-pick__chip mono">Queue</span>
+            <span class="flow-pick__chip mono">Tree</span>
+          </div>
+        </div>
+        <div class="flow__num mono">01</div>
+        <h3>Pick a data structure</h3>
+        <p>Choose one in the picker and Kodo loads a starter template you can build on.</p>
+      </li>
+      <li class="flow__step reveal">
+        <div class="flow__art" aria-hidden="true">
+          <div class="flow-code mono">
+            <span><i class="tok--keyword">def</i> <i class="tok--function">push</i>(<i class="tok--self">self</i>, <i class="tok--param">x</i>):</span>
+            <span>&nbsp;&nbsp;<i class="tok--self">self</i>.<i class="tok--property">items</i>.<i class="tok--function">append</i>(x)</span>
+            <span class="flow-code__caret">&nbsp;&nbsp;</span>
+          </div>
+        </div>
+        <div class="flow__num mono">02</div>
+        <h3>Write your Python</h3>
+        <p>Your own names and logic, with syntax highlighting in the editor theme you like.</p>
+      </li>
+      <li class="flow__step reveal">
+        <div class="flow__art" aria-hidden="true">
+          <div class="flow-run">
+            <span class="flow-run__btn">Run trace</span>
+            <span class="flow-run__out mono"><b>37</b> steps recorded</span>
+          </div>
+        </div>
+        <div class="flow__num mono">03</div>
+        <h3>Execute it</h3>
+        <p>Kodo runs the code and records the line, the variables and the structure at every step.</p>
+      </li>
+      <li class="flow__step reveal">
+        <div class="flow__art" aria-hidden="true">
+          <div class="flow-scrub">
+            <div class="flow-scrub__cells">
+              <span></span><span class="flow-scrub__cell--on"></span><span></span><span></span>
+            </div>
+            <div class="flow-scrub__track"><span class="flow-scrub__knob"></span></div>
+          </div>
+        </div>
+        <div class="flow__num mono">04</div>
+        <h3>Follow every operation</h3>
+        <p>Play, pause or step. The highlighted line and the drawing always show the same moment.</p>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<!-- ======================================================================
+     Supported data structures
+     ====================================================================== -->
+<section class="section">
+  <div class="container">
+    <div class="section__head reveal">
+      <div class="section__kicker mono">supported structures</div>
+      <h2>Five structures, drawn the way you would sketch them.</h2>
+    </div>
+
+    <div class="structures">
+      <article class="ds-card reveal">
+        <div class="ds-card__art" aria-hidden="true">
+          <div class="ds-array">
+            <div class="ds-array__cell"><b>4</b><i>0</i></div>
+            <div class="ds-array__cell ds-array__cell--on"><b>9</b><i>1</i><em class="mono">i</em></div>
+            <div class="ds-array__cell"><b>2</b><i>2</i></div>
+            <div class="ds-array__cell"><b>7</b><i>3</i></div>
+          </div>
+        </div>
+        <h3>Array</h3>
+        <p>Python lists, with an index under each cell and a label on the cell an index variable points to.</p>
+      </article>
+
+      <article class="ds-card ds-card--wide reveal">
+        <div class="ds-card__art" aria-hidden="true">
+          <div class="ds-list mono">
+            <div class="ds-list__node ds-list__node--on"><b>3</b><em>head</em></div>
+            <span class="ds-list__arrow">→</span>
+            <div class="ds-list__node ds-list__node--curr"><b>8</b><em>curr</em></div>
+            <span class="ds-list__arrow">→</span>
+            <div class="ds-list__node"><b>5</b></div>
+            <span class="ds-list__arrow">→</span>
+            <span class="ds-list__null">None</span>
+          </div>
+        </div>
+        <h3>Linked list</h3>
+        <p>Singly linked nodes and their next pointers. <code>head</code>, <code>curr</code> and any other variable are labelled on the node they reference.</p>
+      </article>
+
+      <article class="ds-card reveal">
+        <div class="ds-card__art" aria-hidden="true">
+          <div class="ds-stack mono">
+            <div class="ds-stack__item ds-stack__item--top">6<em>top</em></div>
+            <div class="ds-stack__item">1</div>
+            <div class="ds-stack__item">8</div>
+          </div>
+        </div>
+        <h3>Stack</h3>
+        <p>Backed by a list, a deque or nodes. Push and pop animate on the top.</p>
+      </article>
+
+      <article class="ds-card reveal">
+        <div class="ds-card__art" aria-hidden="true">
+          <div class="ds-queue mono">
+            <span class="ds-queue__end">front</span>
+            <div class="ds-queue__item ds-queue__item--front">2</div>
+            <div class="ds-queue__item">5</div>
+            <div class="ds-queue__item ds-queue__item--rear">9</div>
+            <span class="ds-queue__end">rear</span>
+          </div>
+        </div>
+        <h3>Queue</h3>
+        <p>A list, <code>deque</code>, <code>queue.Queue</code> or nodes, with front and rear marked.</p>
+      </article>
+
+      <article class="ds-card reveal">
+        <div class="ds-card__art" aria-hidden="true">
+          <svg class="ds-tree" viewBox="0 0 220 120" role="presentation">
+            <line x1="110" y1="22" x2="60" y2="62"/>
+            <line x1="110" y1="22" x2="160" y2="62"/>
+            <line x1="60" y1="62" x2="32" y2="102"/>
+            <line x1="60" y1="62" x2="88" y2="102"/>
+            <line x1="160" y1="62" x2="188" y2="102"/>
+            <g class="ds-tree__node ds-tree__node--path"><circle cx="110" cy="22" r="15"/><text x="110" y="26">8</text></g>
+            <g class="ds-tree__node ds-tree__node--path"><circle cx="60" cy="62" r="15"/><text x="60" y="66">3</text></g>
+            <g class="ds-tree__node"><circle cx="160" cy="62" r="15"/><text x="160" y="66">10</text></g>
+            <g class="ds-tree__node"><circle cx="32" cy="102" r="15"/><text x="32" y="106">1</text></g>
+            <g class="ds-tree__node ds-tree__node--on"><circle cx="88" cy="102" r="15"/><text x="88" y="106">6</text></g>
+            <g class="ds-tree__node"><circle cx="188" cy="102" r="15"/><text x="188" y="106">14</text></g>
+          </svg>
+        </div>
+        <h3>Tree (BST)</h3>
+        <p>Binary search trees laid out by depth, with the current path and traversal order shown.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     Features
+     ====================================================================== -->
+<section class="section">
+  <div class="container">
+    <div class="section__head reveal">
+      <div class="section__kicker mono">what's inside</div>
+      <h2>Everything in the tracer is there to help you follow execution.</h2>
+    </div>
+
+    <div class="features">
+      <article class="feature feature--wide reveal">
+        <div class="feature__art feature-sync" aria-hidden="true">
+          <div class="feature-sync__code mono">
+            <span><i>2</i>for i in range(len(arr)):</span>
+            <span class="feature-sync__line--on"><i>3</i>&nbsp;&nbsp;if arr[i] == target:</span>
+          </div>
+          <span class="feature-sync__link"></span>
+          <div class="feature-sync__cells mono"><span>12</span><span class="feature-sync__cell--on">7</span><span>45</span></div>
+        </div>
+        <h3>Live code-to-visual sync</h3>
+        <p>The highlighted line, the variable values and the drawing all come from the same recorded step, so they always agree.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-keys" aria-hidden="true">
+          <span>⟲</span><span>◀</span><span class="feature-keys__on">▶</span><span>▶|</span>
+        </div>
+        <h3>Step-by-step execution</h3>
+        <p>Play, pause, step back, step forward or restart from any point in the trace.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-speed mono" aria-hidden="true">
+          <span>0.25×</span><span>0.5×</span><span class="feature-speed__on">1×</span><span>2×</span><span>3×</span>
+        </div>
+        <h3>Adjustable speed</h3>
+        <p>Nine playback speeds from 0.25× to 3×, so you can slow down the step that matters.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-tabs mono" aria-hidden="true">
+          <span class="feature-tabs__on">Variables</span><span>Console</span><span>Returns</span>
+        </div>
+        <h3>Variables, console and returns</h3>
+        <p>Every local in the current frame, everything printed so far, and each value a function returned.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-themes" aria-hidden="true">
+          <span style="--sw:#F2A33B"></span><span style="--sw:#CBA6F7"></span><span style="--sw:#BD93F9"></span><span style="--sw:#7AA2F7"></span><span style="--sw:#88C0D0"></span><span style="--sw:#98C379"></span><span style="--sw:#FFCC66"></span><span style="--sw:#E8636B"></span>
+        </div>
+        <h3>Editor and app themes</h3>
+        <p>25 code editor themes and 14 app themes, including Catppuccin, Dracula, Tokyo Night and Nord.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-history mono" aria-hidden="true">
+          <span><b>bst_insert.py</b><i>2m ago</i></span>
+          <span><b>reverse_list.py</b><i>1h ago</i></span>
+        </div>
+        <h3>Execution history</h3>
+        <p>Every run is kept in your history. Reopen any trace or copy its code back out in one click.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-bigo mono" aria-hidden="true">
+          <span>guess <b>O(n)</b></span><span class="feature-bigo__vs">vs</span><span>estimate <b class="feature-bigo__est">O(n)</b></span>
+        </div>
+        <h3>Big-O guess vs estimate</h3>
+        <p>Commit to a time and space guess, then compare it with Kodo's estimate and the reason behind it.</p>
+      </article>
+
+      <article class="feature reveal">
+        <div class="feature__art feature-dash mono" aria-hidden="true">
+          <span><b>24</b>traces run</span><span><b>6</b>saved</span><span><b>83%</b>Big-O right</span>
+        </div>
+        <h3>Dashboard and profiles</h3>
+        <p>Recent traces, saved sessions and your stats in one place, plus a public profile to share.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     Student benefits
+     ====================================================================== -->
+<section class="section">
+  <div class="container">
+    <div class="section__head reveal">
+      <div class="section__kicker mono">why it helps</div>
+      <h2>The parts of DSA that are hard to picture, made visible.</h2>
+    </div>
+
+    <div class="benefits">
+      <article class="benefit reveal">
+        <code class="benefit__moment">node.next = head</code>
+        <h3>Abstract ideas become concrete</h3>
+        <p>A linked list stops being boxes on a slide when your own nodes appear and link up as the code runs.</p>
+      </article>
+      <article class="benefit reveal">
+        <code class="benefit__moment">stack.append(4)</code>
+        <h3>See what each operation changes</h3>
+        <p>Push, pop, insert and delete show the structure before and after, one step apart.</p>
+      </article>
+      <article class="benefit reveal">
+        <code class="benefit__moment">curr = curr.next</code>
+        <h3>Follow pointers and references</h3>
+        <p>Each variable that points into the structure is labelled on the node or cell it points to.</p>
+      </article>
+      <article class="benefit reveal">
+        <code class="benefit__moment">insert(root.left, 7)</code>
+        <h3>Understand how algorithms run</h3>
+        <p>The highlighted line moves through loops, branches and recursive calls in the order Python runs them.</p>
+      </article>
+      <article class="benefit reveal">
+        <code class="benefit__moment">i += 2  <span># skips arr[1]</span></code>
+        <h3>Spot your logic mistakes</h3>
+        <p>A skipped cell, a lost reference or a wrong return value shows up at the step it happens. Infinite loops stop after 500 steps.</p>
+      </article>
+      <article class="benefit reveal">
+        <code class="benefit__moment">guess O(n) · estimate O(n)</code>
+        <h3>Build understanding that lasts</h3>
+        <p>Predict the complexity, check it, and come back to saved traces before an exam or interview.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================================
+     Final call to action
+     ====================================================================== -->
+<section class="section section--cta">
+  <div class="container">
+    <div class="cta reveal">
+      <img class="cta__mark" src="{% static 'images/shared/kodo-mark.svg' %}" alt="" width="64" height="64">
+      <h2 class="cta__title">Trace your next DSA assignment.</h2>
+      <p class="cta__sub">Create an account, pick a data structure and press run. Your code, step by step.</p>
+      <div class="cta__buttons">
         {% if user.is_authenticated %}
           <a href="{% url 'tracer_editor' %}" class="btn btn--primary">Start tracing</a>
         {% else %}
           <a href="{% url 'register' %}" class="btn btn--primary">Start tracing</a>
+          <a href="{% url 'login' %}" class="btn btn--ghost">Log in</a>
         {% endif %}
-        <a href="#how-it-works" class="btn btn--ghost">See how it works</a>
-      </div>
-    </div>
-
-    <div class="trace-demo" aria-hidden="true">
-      <div class="trace-demo__code">
-        <div class="trace-demo__cursor"></div>
-        <div class="trace-demo__line"><span class="ln">04</span>for i in range(len(arr)):</div>
-        <div class="trace-demo__line"><span class="ln">05</span>&nbsp;&nbsp;if arr[i] == target:</div>
-        <div class="trace-demo__line"><span class="ln">06</span>&nbsp;&nbsp;&nbsp;&nbsp;return i</div>
-      </div>
-      <div class="trace-demo__array">
-        <div class="trace-demo__cell">12</div>
-        <div class="trace-demo__cell">7</div>
-        <div class="trace-demo__cell trace-demo__cell--active">45</div>
-        <div class="trace-demo__cell">3</div>
-        <div class="trace-demo__cell">9</div>
-      </div>
-      <div class="trace-demo__meta">
-        <span>i = 2 · target = 45</span>
-        <span><strong>step 3 of 9</strong></span>
       </div>
     </div>
   </div>
 </section>
 
-<section class="section">
-  <div class="container">
-    <div class="section__head">
-      <div class="section__kicker mono">the actual problem</div>
-      <h2>You can write it and still not really get it.</h2>
-      <p class="section__sub">
-        Most visualizers show bubble sort or BFS on a demo array that isn't yours. That's fine
-        until you're debugging your own recursion or explaining your own pointer logic in an
-        interview — and it turns out you never actually watched it happen.
-      </p>
-    </div>
-    <div class="compare">
-      <div class="compare__card compare__card--dim">
-        <span class="compare__label mono">other visualizers</span>
-        <p>A canned bubble sort animation, running on someone else's array, with someone else's variable names.</p>
-      </div>
-      <div class="compare__card compare__card--lit">
-        <span class="compare__label mono">kodo</span>
-        <p>Your function, your variable names, your bug — traced step by step against the data structure it's actually built from.</p>
-      </div>
-    </div>
-  </div>
-</section>
+</div>
 
-<section class="section" id="how-it-works">
-  <div class="container">
-    <div class="section__head">
-      <div class="section__kicker mono">how it works</div>
-      <h2>Five steps, no setup.</h2>
-    </div>
-    <div class="steps">
-      <div class="step">
-        <div class="step__num mono"></div>
-        <div>
-          <h3>Paste your code</h3>
-          <p>Write or paste a Python solution using Kodo's starter classes (Node, Graph, etc.) — the same structures you'd already use for an array or linked-list assignment.</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="step__num mono"></div>
-        <div>
-          <h3>Guess the complexity first</h3>
-          <p>Before running anything, commit to a time and space complexity guess. No peeking — this is the part most tools skip entirely.</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="step__num mono"></div>
-        <div>
-          <h3>Step through the trace</h3>
-          <p>Play, pause, or step line by line. The current line highlights, and the data structure redraws itself exactly as your code would leave it at that moment.</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="step__num mono"></div>
-        <div>
-          <h3>Watch variables move with it</h3>
-          <p>Every pointer and variable updates in a side panel in sync with the visual — so an index bug or a lost reference is visible the instant it happens.</p>
-        </div>
-      </div>
-      <div class="step">
-        <div class="step__num mono"></div>
-        <div>
-          <h3>Compare your guess to reality</h3>
-          <p>Kodo counts the real operations from the trace and shows you the honest estimate — and how close your guess actually was.</p>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
+<script src="{% static 'js/shared/highlight.js' %}"></script>
+<script src="{% static 'js/shared/motion.js' %}"></script>
+<script>
+(function () {
+  "use strict";
 
-<section class="section">
-  <div class="container">
-    <div class="section__head">
-      <div class="section__kicker mono">what's inside</div>
-      <h2>Built around tracing, not a feature list.</h2>
-    </div>
-    <div class="feature-groups">
-      <div class="feature-group">
-        <div class="feature-group__label mono">trace</div>
-        <div class="feature-item">
-          <h4>Code editor & tracer</h4>
-          <p>Write or paste your own solution and run it through the tracer line by line.</p>
-        </div>
-        <div class="feature-item">
-          <h4>Live structure visualization</h4>
-          <p>Your array, list, stack, or tree redraws itself in sync with the running line.</p>
-        </div>
-        <div class="feature-item">
-          <h4>Bug highlight hints</h4>
-          <p>Infinite loops and out-of-bounds access get flagged at the exact step they occur.</p>
-        </div>
-      </div>
-      <div class="feature-group">
-        <div class="feature-group__label mono">understand</div>
-        <div class="feature-item">
-          <h4>Variable watch panel</h4>
-          <p>See every variable and pointer's current value next to the visual, at every step.</p>
-        </div>
-        <div class="feature-item">
-          <h4>Big-O guess mode</h4>
-          <p>Predict complexity before running, then see the real operation count behind it.</p>
-        </div>
-        <div class="feature-item">
-          <h4>Step controls</h4>
-          <p>Play, pause, step forward or back, and adjust playback speed as you study.</p>
-        </div>
-      </div>
-      <div class="feature-group">
-        <div class="feature-group__label mono">revisit</div>
-        <div class="feature-item">
-          <h4>Saved sessions</h4>
-          <p>Save a trace on purpose to come back to before an exam or an interview.</p>
-        </div>
-        <div class="feature-item">
-          <h4>Automatic history</h4>
-          <p>Every snippet you trace is logged and timestamped, even if you forgot to save it.</p>
-        </div>
-        <div class="feature-item">
-          <h4>Dashboard & profile</h4>
-          <p>Recent traces, saved sessions, and your Big-O guess accuracy over time, in one place.</p>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
+  /* ---------- Linear search demo -------------------------------------------
+     A fixed replay of the trace Kodo's engine records for DEMO_CODE: the same
+     lines in the same order with the same variable values (checked against
+     apps/tracer/engine.py run_traced_code). Every step is one complete state;
+     render() draws the code highlight, array, comparison, variables, console,
+     counter and track from that one object, so they can't disagree.
+     ------------------------------------------------------------------------ */
+  const DEMO_CODE = [
+    "def linear_search(arr, target):",
+    "    for i in range(len(arr)):",
+    "        if arr[i] == target:",
+    "            return i",
+    "    return -1",
+    "",
+    "nums = [12, 7, 45, 3, 9]",
+    "result = linear_search(nums, 45)",
+    "print(result)",
+  ].join("\n");
 
-<section class="section">
-  <div class="container">
-    <div class="section__head">
-      <div class="section__kicker mono">roadmap · this semester</div>
-      <h2>Arrays first. Then everything built on top of them.</h2>
-    </div>
-    <div class="roadmap">
-      <div class="roadmap__stage roadmap__stage--active">
-        <span class="roadmap__dot"></span>
-        <span class="roadmap__when mono">weeks 1–8</span>
-        <h4>Arrays & linked lists</h4>
-        <p>The core pipeline — run code, capture each step, redraw the structure. Everything else depends on this working solidly.</p>
-      </div>
-      <div class="roadmap__stage">
-        <span class="roadmap__dot"></span>
-        <span class="roadmap__when mono">mid-semester</span>
-        <h4>Stacks & queues</h4>
-        <p>Same tracing pipeline, extended to structures built directly on arrays and lists.</p>
-      </div>
-      <div class="roadmap__stage roadmap__stage--stretch">
-        <span class="roadmap__dot"></span>
-        <span class="roadmap__when mono">stretch goal</span>
-        <h4>Trees & graphs</h4>
-        <p>BFS/DFS tracing, if time allows by the end of the semester. Tentative, not promised.</p>
-      </div>
-    </div>
-  </div>
-</section>
+  const ARR = [12, 7, 45, 3, 9];
+  const TARGET = 45;
+  const IN_FN = "linear_search()";
 
+  // kind: call | loop | miss | hit | return | result | done
+  const DEMO_STEPS = [
+    { line: 8, kind: "call", frame: IN_FN, i: null,
+      check: "linear_search(nums, 45)",
+      note: "Call linear_search with the array and target 45. Nothing has been inspected yet." },
+    { line: 2, kind: "loop", frame: IN_FN, i: 0,
+      check: "i = 0",
+      note: "The loop starts at index 0." },
+    { line: 3, kind: "miss", frame: IN_FN, i: 0,
+      check: "arr[0] == target → 12 == 45 → False",
+      note: "Index 0 holds 12, not 45. The comparison fails, so the loop moves on." },
+    { line: 2, kind: "loop", frame: IN_FN, i: 1,
+      check: "i = 1",
+      note: "Next index: i becomes 1." },
+    { line: 3, kind: "miss", frame: IN_FN, i: 1,
+      check: "arr[1] == target → 7 == 45 → False",
+      note: "Index 1 holds 7, not 45. The comparison fails again." },
+    { line: 2, kind: "loop", frame: IN_FN, i: 2,
+      check: "i = 2",
+      note: "Next index: i becomes 2." },
+    { line: 3, kind: "hit", frame: IN_FN, i: 2,
+      check: "arr[2] == target → 45 == 45 → True",
+      note: "Index 2 holds 45. The comparison succeeds." },
+    { line: 4, kind: "return", frame: IN_FN, i: 2,
+      check: "return i → 2",
+      note: "The function returns 2 and stops. Indices 3 and 4 are never checked." },
+    { line: 8, kind: "result", frame: "top level", i: null, result: 2,
+      check: "result = 2",
+      note: "Back at the call site, result holds the index where 45 was found." },
+    { line: 9, kind: "done", frame: "top level", i: null, result: 2, output: "2",
+      check: "found 45 at index 2 in 3 comparisons",
+      note: "print(result) writes 2 to the console. Search complete." },
+  ];
+
+  const BASE_MS = 1100;          // one step at 1×
+  const root = document.getElementById("demo");
+  if (!root) return;
+
+  const $ = id => document.getElementById(id);
+  const linesEl = $("demo-lines");
+  const bandEl = $("demo-band");
+  const arrayEl = $("demo-array");
+  const checkEl = $("demo-check");
+  const noteEl = $("demo-note");
+  const varsEl = $("demo-vars");
+  const frameEl = $("demo-frame");
+  const consoleEl = $("demo-console");
+  const structEl = $("demo-struct");
+  const trackEl = $("demo-track");
+  const playBtn = $("demo-play");
+  const playLabel = $("demo-play-label");
+  const prevBtn = $("demo-prev");
+  const nextBtn = $("demo-next");
+  const resetBtn = $("demo-reset");
+  const speedSel = $("demo-speed");
+
+  const motion = window.KodoMotion || null;
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  let index = 0;
+  let timer = null;
+  let speed = 1;
+
+  // ---- static parts: code lines and the step track ------------------------
+  const htmlLines = window.KodoHighlight
+    ? window.KodoHighlight.toLines(DEMO_CODE)
+    : DEMO_CODE.split("\n").map(l => l.replace(/&/g, "&amp;").replace(/</g, "&lt;"));
+  htmlLines.forEach((html, n) => {
+    const li = document.createElement("li");
+    li.className = "demo__line";
+    li.innerHTML = '<span class="demo__ln">' + (n + 1) + '</span><span class="demo__src">' + (html || " ") + "</span>";
+    linesEl.appendChild(li);
+  });
+  const lineEls = Array.from(linesEl.children);
+
+  $("demo-total").textContent = DEMO_STEPS.length;
+  const trackBtns = DEMO_STEPS.map((s, n) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "demo__tick demo__tick--" + s.kind;
+    b.setAttribute("aria-label", "Step " + (n + 1) + ", line " + s.line + ": " + s.check);
+    b.addEventListener("click", () => { userTook(); go(n); });
+    trackEl.appendChild(b);
+    return b;
+  });
+
+  // ---- derived state --------------------------------------------------------
+  function checkedBefore(n) {
+    // indices whose comparison already failed by step n (inclusive)
+    const missed = new Set();
+    for (let k = 0; k <= n; k++) if (DEMO_STEPS[k].kind === "miss") missed.add(DEMO_STEPS[k].i);
+    return missed;
+  }
+  function foundAt(n) {
+    for (let k = 0; k <= n; k++) if (DEMO_STEPS[k].kind === "hit") return DEMO_STEPS[k].i;
+    return null;
+  }
+
+  // ---- drawing ---------------------------------------------------------------
+  function drawArray(step) {
+    const missed = checkedBefore(index);
+    const found = foundAt(index);
+    // the same rule as the tracer: an int variable that is a valid index
+    // labels that cell (i inside the function, result back at top level)
+    const ptrName = step.i !== null ? "i" : (step.result !== undefined ? "result" : null);
+    const ptrIdx = step.i !== null ? step.i : step.result;
+
+    arrayEl.innerHTML = "";
+    ARR.forEach((v, n) => {
+      const wrap = document.createElement("div");
+      wrap.className = "demo__slot";
+
+      const ptrRow = document.createElement("div");
+      ptrRow.className = "demo__ptr-row";
+      if (ptrName && ptrIdx === n) {
+        const ptr = document.createElement("span");
+        ptr.className = "demo__ptr demo__ptr--" + ptrName;
+        ptr.dataset.motionKey = "ptr-" + ptrName;
+        ptr.textContent = ptrName;
+        ptrRow.appendChild(ptr);
+      }
+      wrap.appendChild(ptrRow);
+
+      const cell = document.createElement("div");
+      let cls = "demo__cell";
+      if (missed.has(n) && !(step.kind === "miss" && step.i === n)) cls += " demo__cell--checked";
+      if (step.i === n) cls += " demo__cell--current";
+      if (step.kind === "miss" && step.i === n) cls += " demo__cell--miss";
+      if (found === n) cls += " demo__cell--found";
+      cell.className = cls;
+      cell.dataset.motionKey = "cell-" + n;
+      cell.innerHTML = '<span class="demo__val">' + v + "</span>" +
+        (missed.has(n) ? '<span class="demo__mark demo__mark--miss">✗</span>' : "") +
+        (found === n ? '<span class="demo__mark demo__mark--hit">✓</span>' : "");
+      wrap.appendChild(cell);
+
+      const idx = document.createElement("div");
+      idx.className = "demo__idx mono";
+      idx.textContent = n;
+      wrap.appendChild(idx);
+
+      arrayEl.appendChild(wrap);
+    });
+  }
+
+  function drawVars(step) {
+    const rows = step.frame === IN_FN
+      ? [["arr", "[12, 7, 45, 3, 9]"], ["target", String(TARGET)], ["i", step.i === null ? "—" : String(step.i)]]
+      : [["nums", "[12, 7, 45, 3, 9]"], ["result", String(step.result)]];
+    if (step.kind === "return") rows.push(["returns", "2"]);
+    const prev = {};
+    varsEl.querySelectorAll("dd").forEach(dd => { prev[dd.dataset.name] = dd.textContent; });
+    varsEl.innerHTML = "";
+    rows.forEach(([k, v]) => {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      const dd = document.createElement("dd");
+      dd.dataset.name = k;
+      dd.textContent = v;
+      if (prev[k] !== undefined && prev[k] !== v) dd.classList.add("demo__changed");
+      varsEl.append(dt, dd);
+    });
+    frameEl.textContent = "· " + step.frame;
+  }
+
+  function render() {
+    const step = DEMO_STEPS[index];
+    const before = motion ? motion.capture(arrayEl) : null;
+
+    // code: active line, gutter and the sliding band all use step.line
+    lineEls.forEach((li, n) => li.classList.toggle("demo__line--active", n + 1 === step.line));
+    const active = lineEls[step.line - 1];
+    bandEl.style.transform = "translateY(" + active.offsetTop + "px)";
+    bandEl.style.height = active.offsetHeight + "px";
+    bandEl.className = "demo__band demo__band--" + step.kind;
+
+    structEl.textContent = "array · " + (step.frame === IN_FN ? "arr" : "nums");
+    drawArray(step);
+    if (motion && before) motion.play(arrayEl, before);
+
+    const tone = step.kind === "miss" ? "miss" : (step.kind === "hit" || step.kind === "return" || step.kind === "done" ? "hit" : "info");
+    checkEl.className = "demo__check demo__check--" + tone + " mono";
+    checkEl.textContent = (tone === "miss" ? "✗  " : tone === "hit" ? "✓  " : "") + step.check;
+    noteEl.textContent = "Step " + (index + 1) + " of " + DEMO_STEPS.length + ", line " + step.line + ". " + step.note;
+
+    drawVars(step);
+    consoleEl.textContent = step.output ? step.output : "";
+    consoleEl.classList.toggle("demo__console--empty", !step.output);
+
+    $("demo-step").textContent = index + 1;
+    $("demo-line").textContent = step.line;
+    trackBtns.forEach((b, n) => {
+      b.classList.toggle("demo__tick--past", n < index);
+      b.classList.toggle("demo__tick--now", n === index);
+      if (n === index) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    });
+
+    prevBtn.disabled = index === 0;
+    nextBtn.disabled = index === DEMO_STEPS.length - 1;
+    root.classList.toggle("demo--done", index === DEMO_STEPS.length - 1);
+  }
+
+  // ---- playback -------------------------------------------------------------
+  function interval() { return BASE_MS / speed; }
+
+  function setPlaying(on) {
+    root.classList.toggle("demo--playing", on);
+    const atEnd = index === DEMO_STEPS.length - 1;
+    const label = on ? "Pause" : (atEnd ? "Replay" : "Play");
+    playLabel.textContent = label;
+    playBtn.setAttribute("aria-label", label);
+  }
+
+  function tick() {
+    if (index >= DEMO_STEPS.length - 1) { stop(); return; }
+    go(index + 1);
+    timer = setTimeout(tick, interval());
+  }
+
+  function play() {
+    if (timer) return;
+    if (index >= DEMO_STEPS.length - 1) go(0);
+    setPlaying(true);
+    timer = setTimeout(tick, interval());
+  }
+
+  function stop() {
+    clearTimeout(timer);
+    timer = null;
+    setPlaying(false);
+  }
+
+  function go(n) {
+    index = Math.max(0, Math.min(DEMO_STEPS.length - 1, n));
+    render();
+    if (!timer) setPlaying(false);
+  }
+
+  function applySpeed() {
+    speed = parseFloat(speedSel.value) || 1;
+    root.style.setProperty("--demo-ms", Math.round(Math.min(420, interval() * 0.45)) + "ms");
+    if (motion) motion.setDuration(Math.min(420, interval() * 0.45));
+    if (timer) { clearTimeout(timer); timer = setTimeout(tick, interval()); }
+  }
+
+  let autoplayPending = true;
+  function userTook() { autoplayPending = false; }
+
+  playBtn.addEventListener("click", () => { userTook(); timer ? stop() : play(); });
+  nextBtn.addEventListener("click", () => { userTook(); stop(); go(index + 1); });
+  prevBtn.addEventListener("click", () => { userTook(); stop(); go(index - 1); });
+  resetBtn.addEventListener("click", () => { userTook(); stop(); go(0); });
+  speedSel.addEventListener("change", () => { userTook(); applySpeed(); });
+
+  root.addEventListener("keydown", e => {
+    if (e.target === speedSel) return;
+    if (e.key === "ArrowRight") { userTook(); stop(); go(index + 1); e.preventDefault(); }
+    else if (e.key === "ArrowLeft") { userTook(); stop(); go(index - 1); e.preventDefault(); }
+  });
+
+  // keep the line band aligned if fonts load late or the layout changes
+  if (window.ResizeObserver) new ResizeObserver(() => {
+    const active = lineEls[DEMO_STEPS[index].line - 1];
+    bandEl.style.transform = "translateY(" + active.offsetTop + "px)";
+    bandEl.style.height = active.offsetHeight + "px";
+  }).observe(linesEl);
+
+  applySpeed();
+  render();
+  setPlaying(false);
+
+  // play once, automatically, the first time the demo is on screen
+  if (!reduceMotion && "IntersectionObserver" in window) {
+    const io = new IntersectionObserver(entries => {
+      if (!entries.some(en => en.isIntersecting)) return;
+      io.disconnect();
+      setTimeout(() => { if (autoplayPending && !timer && index === 0) play(); }, 700);
+    }, { threshold: 0.5 });
+    io.observe(root);
+  }
+
+  /* ---------- Reveal sections on scroll (content stays visible without JS) -- */
+  const page = document.getElementById("landing");
+  if (!reduceMotion && "IntersectionObserver" in window) {
+    page.classList.add("landing--js");
+    const revealIO = new IntersectionObserver(entries => {
+      entries.forEach(en => {
+        if (en.isIntersecting) { en.target.classList.add("reveal--in"); revealIO.unobserve(en.target); }
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.12 });
+    page.querySelectorAll(".reveal").forEach(el => revealIO.observe(el));
+  }
+})();
+</script>
 {% endblock %}
