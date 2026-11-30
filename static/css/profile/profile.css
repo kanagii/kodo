@@ -1,5 +1,6 @@
 /* ==========================================================================
-   Profile pages: /profile/ (your own), /u/<name>/ (public), /u/ (people)
+   Profile pages: /profile/ (your own), /u/<name>/ (public). The avatar and
+   user search styles are also loaded by the Connections page.
    location: static/css/profile/profile.css
    All colors come from the theme tokens in shared/base.css.
    ========================================================================== */
@@ -229,6 +230,7 @@
 }
 
 .profile__hint { color: var(--text-dim); font-size: 13px; }
+.profile__card-link { margin-top: 16px; }
 .profile__hint--below { margin-top: 14px; }
 
 .avatar-edit { display: flex; gap: 20px; align-items: flex-start; }
@@ -262,7 +264,7 @@
 }
 .field select:focus { border-color: var(--accent); }
 
-/* --- user search + people list ---------------------------------------- */
+/* --- user search (not-found page and Connections page) ------------------ */
 
 .user-search { display: flex; gap: 8px; }
 
@@ -279,38 +281,6 @@
   outline: none;
 }
 .user-search__input:focus { border-color: var(--accent); }
-
-.people-list { list-style: none; margin: 18px 0 0; padding: 0; }
-.people-list li + li { border-top: 1px solid var(--border); }
-
-.people-list__item {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 6px;
-  border-radius: var(--radius);
-  text-decoration: none;
-}
-.people-list__item:hover { background: var(--surface-2); }
-.people-list__item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-.people-list__text { display: flex; flex-direction: column; min-width: 0; }
-.people-list__name { font-size: 14px; color: var(--text); }
-.people-list__you {
-  font-size: 11px;
-  color: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  padding: 0 6px;
-  margin-left: 4px;
-}
-.people-list__bio {
-  font-size: 13px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 
 /* --- not found -------------------------------------------------------- */
 
