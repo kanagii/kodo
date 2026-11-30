@@ -5,7 +5,9 @@ from django.contrib.auth.models import User
 from django.test import TestCase
 from django.urls import reverse
 
+from .engine import run_traced_code
 from .models import Code, TraceSession
+from .starters import STARTERS, driver_for
 
 SOURCE = "class Stack:\r\n    def push(self, x):\r\n\tpass  # tab kept\r\n\r\n\r\nflag = True\r\n"
 
@@ -99,3 +101,291 @@ class CodeThemeEndpointTests(TestCase):
         response = self.client.get(reverse("tracer_editor"))
         self.assertContains(response, 'data-code-theme="night-owl"')
         self.assertContains(response, 'data-choice="night-owl"')
+
+
+BST_SOLUTION = """\
+class TreeNode:
+    def __init__(self, key):
+        self.key = key
+        self.left = None
+        self.right = None
+
+
+class BST:
+    def __init__(self):
+        self.root = None
+
+    def insert(self, key):
+        new = TreeNode(key)
+        if self.root is None:
+            self.root = new
+            return True
+        node = self.root
+        while True:
+            if key == node.key:
+                return False
+            if key < node.key:
+                if node.left is None:
+                    node.left = new
+                    return True
+                node = node.left
+            else:
+                if node.right is None:
+                    node.right = new
+                    return True
+                node = node.right
+
+    def search(self, key):
+        node = self.root
+        while node is not None:
+            if key == node.key:
+                return True
+            node = node.left if key < node.key else node.right
+        return False
+
+    def delete(self, key):
+        self.root = self._delete(self.root, key)
+
+    def _delete(self, node, key):
+        if node is None:
+            return None
+        if key < node.key:
+            node.left = self._delete(node.left, key)
+        elif key > node.key:
+            node.right = self._delete(node.right, key)
+        else:
+            if node.left is None:
+                return node.right
+            if node.right is None:
+                return node.left
+            succ = node.right
+            while succ.left is not None:
+                succ = succ.left
+            node.key = succ.key
+            node.right = self._delete(node.right, succ.key)
+        return node
+
+    def inorder(self):
+        out = []
+        self._inorder(self.root, out)
+        return out
+
+    def _inorder(self, node, out):
+        if node is None:
+            return
+        self._inorder(node.left, out)
+        out.append(node.key)
+        self._inorder(node.right, out)
+
+    def preorder(self):
+        out = []
+        self._preorder(self.root, out)
+        return out
+
+    def _preorder(self, node, out):
+        if node is None:
+            return
+        out.append(node.key)
+        self._preorder(node.left, out)
+        self._preorder(node.right, out)
+
+    def postorder(self):
+        out = []
+        self._postorder(self.root, out)
+        return out
+
+    def _postorder(self, node, out):
+        if node is None:
+            return
+        self._postorder(node.left, out)
+        self._postorder(node.right, out)
+        out.append(node.key)
+
+    def level_order(self):
+        from collections import deque
+        out = []
+        if self.root is None:
+            return out
+        queue = deque([self.root])
+        while queue:
+            node = queue.popleft()
+            out.append(node.key)
+            if node.left:
+                queue.append(node.left)
+            if node.right:
+                queue.append(node.right)
+        return out
+"""
+
+RECURSIVE_INSERT = """\
+class TreeNode:
+    def __init__(self, key):
+        self.key = key
+        self.left = None
+        self.right = None
+
+
+def insert(root, key):
+    if root is None:
+        return TreeNode(key)
+    if key < root.key:
+        root.left = insert(root.left, key)
+    else:
+        root.right = insert(root.right, key)
+    return root
+
+
+root = None
+for k in [5, 3, 8, 4]:
+    root = insert(root, k)
+"""
+
+
+def _tree(step):
+    """The tree drawing in a step, or None."""
+    for value in (step["structure"] or {}).values():
+        if isinstance(value, dict) and value.get("kind") == "tree":
+            return value
+    return None
+
+
+def _inorder(tree, nid=None, top=True):
+    nid = tree["root"] if top else nid
+    if nid is None:
+        return []
+    node = tree["nodes"][nid]
+    return _inorder(tree, node["l"], False) + [node["v"]] + _inorder(tree, node["r"], False)
+
+
+def _call_ends(steps):
+    """{call text: last step of that call}, e.g. "insert(40)#2" for the 2nd insert(40)."""
+    ends, counts = {}, {}
+    for i, step in enumerate(steps):
+        call = step["variables"].get("__call__")
+        nxt = steps[i + 1]["variables"].get("__call__") if i + 1 < len(steps) else None
+        if call and (nxt is None or nxt["id"] != call["id"]):
+            name = call["fn"].split(".")[-1] + "(" + ",".join(map(str, call["args"].values())) + ")"
+            counts[name] = counts.get(name, 0) + 1
+            ends[f"{name}#{counts[name]}"] = step
+    return ends
+
+
+class TreeEngineTests(TestCase):
+    """The BST starter's driver run against a full solution."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        driver = driver_for(BST_SOLUTION, "tree")
+        cls.steps, cls.error = run_traced_code(BST_SOLUTION, "tree", driver)
+        cls.ends = _call_ends(cls.steps)
+
+    def values(self, tree, ids):
+        return [tree["nodes"][i]["v"] for i in ids]
+
+    def test_runs_cleanly_within_the_step_cap(self):
+        self.assertIsNone(self.error)
+        self.assertLess(len(self.steps), 450)
+
+    def test_empty_tree_is_drawn(self):
+        tree = _tree(self.ends["search(10)#1"])
+        self.assertEqual(tree["nodes"], {})
+        self.assertIsNone(tree["root"])
+        self.assertIn("self.root", tree["null_ptrs"])
+
+    def test_inserts_build_a_bst_with_search_paths(self):
+        tree = _tree(self.ends["insert(60)#1"])
+        self.assertEqual(_inorder(tree), [20, 30, 40, 50, 60, 70])
+        self.assertEqual(self.values(tree, tree["path"]), [50, 70, 60])
+        self.assertEqual(tree["loose"], [])
+
+    def test_duplicate_is_rejected_and_shown_as_loose(self):
+        end = self.ends["insert(40)#2"]
+        tree = _tree(end)
+        self.assertEqual(_inorder(tree), [20, 30, 40, 50, 60, 70])
+        self.assertEqual(end["variables"]["__return__"]["value"], False)
+        self.assertEqual(self.values(tree, tree["loose"]), [40])   # the unused new node
+        self.assertEqual(self.values(tree, tree["path"]), [50, 30, 40])
+
+    def test_search_paths_found_and_missing(self):
+        found = _tree(self.ends["search(60)#1"])
+        self.assertEqual(self.values(found, found["path"]), [50, 70, 60])
+        missing = self.ends["search(65)#1"]
+        tree = _tree(missing)
+        self.assertEqual(self.values(tree, tree["path"]), [50, 70, 60])
+        self.assertEqual(missing["variables"]["__return__"]["value"], False)
+
+    def test_traversal_orders(self):
+        expected = {
+            "inorder()#1": [20, 30, 40, 50, 60, 70],
+            "preorder()#1": [50, 30, 20, 40, 70, 60],
+            "postorder()#1": [20, 40, 30, 60, 70, 50],
+            "level_order()#1": [50, 30, 70, 20, 40, 60],
+        }
+        for call, order in expected.items():
+            tree = _tree(self.ends[call])
+            self.assertEqual(self.values(tree, tree["visit"]), order, call)
+
+    def test_level_order_shows_its_queue(self):
+        queues = [s["structure"].get("queue") for s in self.steps
+                  if s["variables"].get("__call__", {}).get("fn") == "BST.level_order"
+                  and "queue" in (s["structure"] or {})]
+        self.assertTrue(queues)
+        self.assertEqual(queues[0][0]["__ptr__"], 50)
+
+    def test_deletes_leaf_one_child_root_and_missing(self):
+        self.assertEqual(_inorder(_tree(self.ends["delete(20)#1"])), [30, 40, 50, 60, 70])
+        self.assertEqual(_inorder(_tree(self.ends["delete(30)#1"])), [40, 50, 60, 70])
+        root_delete = _tree(self.ends["delete(50)#1"])
+        self.assertEqual(_inorder(root_delete), [40, 60, 70])
+        self.assertEqual(root_delete["nodes"][root_delete["root"]]["v"], 60)
+        self.assertEqual(_inorder(_tree(self.ends["delete(99)#1"])), [40, 60, 70])
+
+    def test_node_ids_are_stable(self):
+        first = _tree(self.ends["insert(50)#1"])["root"]
+        self.assertEqual(_tree(self.ends["delete(30)#1"])["root"], first)
+
+
+class TreeRecursionTests(TestCase):
+    def test_recursive_root_parameter_does_not_hide_the_real_root(self):
+        steps, error = run_traced_code(RECURSIVE_INSERT, "tree")
+        self.assertIsNone(error)
+        for step in steps:
+            tree = _tree(step)
+            if tree and tree["root"]:
+                self.assertEqual(tree["nodes"][tree["root"]]["v"], 5)
+        self.assertEqual(_inorder(_tree(steps[-1])), [3, 4, 5, 8])
+        # inside the recursion the inner `root` is named after its function
+        names = {p for s in steps if _tree(s) for n in _tree(s)["nodes"].values() for p in n["ptrs"]}
+        self.assertIn("root (insert)", names)
+
+    def test_new_node_never_blinks_out_before_it_is_linked(self):
+        steps, _ = run_traced_code(RECURSIVE_INSERT, "tree")
+        counts = [len(_tree(s)["nodes"]) for s in steps if _tree(s)]
+        self.assertEqual(counts, sorted(counts))
+
+
+class TreeStarterTests(TestCase):
+    def test_template_runs_and_draws_an_empty_tree(self):
+        code = STARTERS["tree"]["code"]
+        steps, error = run_traced_code(code, "tree", driver_for(code, "tree"))
+        self.assertIsNone(error)
+        self.assertEqual(_tree(steps[-1])["nodes"], {})
+
+    def test_picker_offers_tree_and_session_page_loads_motion(self):
+        user = User.objects.create_user("ana", password="pass12345!")
+        self.client.force_login(user)
+        self.assertContains(self.client.get(reverse("tracer_editor")), 'value="tree"')
+        code = Code.objects.create(user=user, title="t", source_code="x = 1\n", data_structure="tree")
+        session = TraceSession.objects.create(code=code)
+        response = self.client.get(reverse("tracer_session_detail", args=[session.id]))
+        self.assertContains(response, "js/shared/motion.js")
+
+
+class LinkedNodeIdTests(TestCase):
+    def test_linked_list_nodes_keep_their_id_across_steps(self):
+        code = "head = Node(1, Node(2))\nhead = Node(0, head)\n"
+        steps, _ = run_traced_code(code, "linked_list")
+        first = steps[0]["structure"]["head"]["chains"][0]["nodes"]
+        last = steps[-1]["structure"]["head"]["chains"][0]["nodes"]
+        self.assertEqual([n["id"] for n in last[1:]], [n["id"] for n in first])
