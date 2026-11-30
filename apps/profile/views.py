@@ -7,7 +7,11 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils.http import urlencode
 from django.views.decorators.http import require_safe
+
+from apps.connections.services import state_between
 
 from .avatars import ALLOWED_LABEL, MAX_AVATAR_BYTES, validate_avatar
 from .models import Profile
@@ -17,7 +21,6 @@ from .storage import delete_quietly
 log = logging.getLogger(__name__)
 
 VALID_STRUCTURE_KEYS = dict(Profile.FAVORITE_STRUCTURE_CHOICES).keys()
-SEARCH_LIMIT = 10
 
 
 def _card_context(owner, profile_obj, viewer):
@@ -113,19 +116,17 @@ def public_profile(request, username):
     except Profile.DoesNotExist:
         profile_obj = Profile(user=owner)  # unsaved defaults; viewing never writes
 
-    return render(request, "profile/public.html", _card_context(owner, profile_obj, request.user))
+    context = _card_context(owner, profile_obj, request.user)
+    # The connect button on someone else's card (connections/_action.html).
+    context["connection_state"] = "" if context["is_owner"] else state_between(request.user, owner)
+    return render(request, "profile/public.html", context)
 
 
 @login_required
 @require_safe
 def user_search(request):
-    """Find other users by username. Returns usernames and avatars only."""
+    """Old people search (/u/?q=). Searching now lives on the Connections
+    page; this keeps old links and bookmarks working."""
     query = request.GET.get("q", "").strip()[:150]
-    results = []
-    if query:
-        results = (
-            User.objects.filter(is_active=True, username__icontains=query)
-            .select_related("profile")
-            .order_by("username")[:SEARCH_LIMIT]
-        )
-    return render(request, "profile/search.html", {"query": query, "results": results})
+    url = reverse("connections")
+    return redirect(f"{url}?{urlencode({'q': query})}" if query else url)
