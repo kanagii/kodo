@@ -9,15 +9,20 @@ finished, and anything print() wrote during that line. Capturing happens
 or on return/exception) so the very last line in a function — including a
 bare `return` — gets its own correctly-timed step instead of being missed.
 
-SECURITY NOTE — read before exposing this anywhere beyond your own machine:
-This runs user-submitted code with exec(). The restricted builtins list
-below blocks the obvious dangerous calls (no open, no os/sys access; imports
-are limited to the small modules in ALLOWED_MODULES), and a step cap + time
-cap stop runaway infinite loops from hanging
-the server. This is a reasonable safeguard for trusted, small-scale use
-(you, plus a couple of classmates testing locally) — it is NOT a real
-sandbox. Do not deploy this as a public-facing endpoint without running
-traced code in an isolated subprocess or container instead.
+SECURITY NOTE — read before changing what traced code can reach:
+This runs user-submitted code with exec(), so it is guarded in layers:
+  1. check_source() rejects code that reaches for Python internals
+     (dunder attributes like __class__/__globals__/__subclasses__, frame
+     and generator internals like gi_frame/f_back, str.format field lookups,
+     dunder names like __builtins__). Those are the known ways out of the
+     restricted builtins below.
+  2. The restricted builtins (no open/getattr/type/eval) and ALLOWED_MODULES
+     (curated copies, not the real modules).
+  3. The step cap and time cap below, for ordinary infinite loops.
+  4. In the web app, views call sandbox.run_isolated(), which runs this in a
+     separate Python process with no environment variables (so no database
+     password or Supabase key), memory/CPU limits and a hard kill timeout.
+Layers 1-3 alone are not a real sandbox; keep layer 4 in production.
 """
 
 import ast
@@ -34,6 +39,7 @@ import types
 MAX_STEPS = 500
 MAX_SECONDS = 3
 MAX_OUTPUT_CHARS = 10000
+MAX_SOURCE_CHARS = 20000
 TRACE_FILENAME = "<kodo_trace>"
 DRIVER_FILENAME = "<kodo_driver>"  # starter-template driver: runs, but is never traced
 MAX_NODES = 50  # cap on nodes recorded per step so snapshots stay small
@@ -65,8 +71,10 @@ SEQ_NAMES = {
 }
 
 
-class TraceLimitExceeded(Exception):
-    pass
+class TraceLimitExceeded(BaseException):
+    """BaseException so a student's `except Exception:` can't swallow it.
+    (If anything does catch it, Python switches tracing off and the loop runs
+    on unchecked; sandbox.run_isolated's kill timeout covers that case.)"""
 
 
 # ---- stable node ids --------------------------------------------------------
@@ -148,7 +156,8 @@ ALLOWED_MODULES = {
         Queue=_SafeQueue, LifoQueue=_SafeLifoQueue, PriorityQueue=_SafePriorityQueue,
         Empty=_queue.Empty, Full=_queue.Full,
     ),
-    "math": math,
+    # public names only: the real module's __loader__/__spec__ can load os
+    "math": _module("math", **{k: v for k, v in vars(math).items() if not k.startswith("_")}),
 }
 
 
@@ -161,6 +170,83 @@ def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
         if not hasattr(module, attr):
             raise ImportError(f"cannot import name {attr!r} from {name!r} in Kodo")
     return module
+
+
+# ---- source check -----------------------------------------------------------
+# The restricted builtins only hide names. Python's object model still lets
+# code walk from any object to the interpreter internals through attributes:
+# ().__class__.__base__.__subclasses__() finds os._wrap_close, a function's
+# __globals__ holds a module's namespace, a generator's gi_frame.f_back
+# reaches the caller's frame, and "{0.__init__.__globals__}".format(obj)
+# does the same lookups inside a format string. check_source() rejects all
+# of these before anything runs.
+
+# Dunder attributes a student may use: calling and defining ordinary methods.
+SAFE_DUNDERS = frozenset({
+    "__init__", "__name__", "__doc__", "__str__", "__repr__", "__len__",
+    "__iter__", "__next__", "__contains__", "__getitem__", "__setitem__",
+    "__delitem__", "__eq__", "__ne__", "__lt__", "__le__", "__gt__",
+    "__ge__", "__hash__", "__bool__", "__add__", "__sub__", "__mul__",
+})
+# Frame, code, traceback, generator and coroutine internals.
+BLOCKED_ATTR_PREFIXES = ("f_", "tb_", "co_", "gi_", "cr_", "ag_")
+# str.format / format_map look attributes up by name from inside the string.
+BLOCKED_ATTRS = frozenset({"format", "format_map"})
+SAFE_DUNDER_NAMES = frozenset({"__name__"})  # if __name__ == "__main__":
+
+
+class UnsafeCode(Exception):
+    pass
+
+
+def _is_dunder(name):
+    return len(name) > 4 and name.startswith("__") and name.endswith("__")
+
+
+def _check_attr(name, lineno):
+    if (_is_dunder(name) and name not in SAFE_DUNDERS) \
+            or name.startswith(BLOCKED_ATTR_PREFIXES) or name in BLOCKED_ATTRS:
+        raise UnsafeCode(
+            f"Line {lineno}: Kodo doesn't allow .{name} "
+            "(it reaches into Python's internals)."
+        )
+
+
+def _check_name(name, lineno):
+    if name and _is_dunder(name) and name not in SAFE_DUNDER_NAMES:
+        raise UnsafeCode(f"Line {lineno}: Kodo doesn't allow the name {name}.")
+
+
+def check_source(source_code):
+    """Parse source_code and return its AST, or raise SyntaxError/UnsafeCode."""
+    if len(source_code) > MAX_SOURCE_CHARS:
+        raise UnsafeCode(f"Code is too long (over {MAX_SOURCE_CHARS:,} characters).")
+    tree = ast.parse(source_code, TRACE_FILENAME, "exec")
+    for node in ast.walk(tree):
+        line = getattr(node, "lineno", "?")
+        if isinstance(node, ast.Attribute):
+            _check_attr(node.attr, line)
+        elif isinstance(node, ast.Name):
+            _check_name(node.id, line)
+        elif isinstance(node, ast.alias):  # import x as y / from x import y as z
+            _check_name(node.name.rpartition(".")[2], line)
+            _check_name(node.asname, line)
+        elif isinstance(node, (ast.Global, ast.Nonlocal)):
+            for name in node.names:
+                _check_name(name, line)
+        elif isinstance(node, ast.MatchClass):
+            # case C(attr=x) looks attr up on the subject, like x.attr
+            for name in node.kwd_attrs:
+                _check_attr(name, line)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)):
+            _check_name(node.name, line)
+        elif isinstance(node, ast.MatchMapping):
+            _check_name(node.rest, line)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            pass  # defining __init__/__str__/... is fine; using them is checked above
+        elif isinstance(node, ast.arg):
+            _check_name(node.arg, line)
+    return tree
 
 
 def _seq_items(value):
@@ -1126,13 +1212,13 @@ def run_traced_code(source_code, data_structure="", driver=None):
 
     error_message = None
     try:
-        compiled = compile(source_code, TRACE_FILENAME, "exec")
+        compiled = compile(check_source(source_code), TRACE_FILENAME, "exec")
         driver_compiled = compile(driver, DRIVER_FILENAME, "exec") if driver else None
         sys.settrace(trace_calls)
         exec(compiled, exec_globals)
         if driver_compiled is not None:
             exec(driver_compiled, exec_globals)
-    except TraceLimitExceeded as e:
+    except (TraceLimitExceeded, UnsafeCode) as e:
         error_message = str(e)
     except SyntaxError as e:
         # "invalid syntax (<kodo_trace>, line 4)" -> "SyntaxError on line 4: invalid syntax"
