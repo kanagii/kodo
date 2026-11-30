@@ -47,6 +47,9 @@
           <a class="nav__item{% if current == 'tracer_history' or current == 'tracer_session_detail' %} nav__item--active{% endif %}" href="{% url 'tracer_history' %}" data-tooltip="History"{% if current == 'tracer_history' %} aria-current="page"{% endif %}>
             {% include "shared/icon.html" with name="history" %}<span class="nav__label">History</span>
           </a>
+          <a class="nav__item{% if current == 'connections' %} nav__item--active{% endif %}" href="{% url 'connections' %}" data-tooltip="Connections"{% if current == 'connections' %} aria-current="page"{% endif %}>
+            {% include "shared/icon.html" with name="users" %}<span class="nav__label">Connections</span>{% if incoming_requests_count %}<span class="nav__badge mono" aria-hidden="true">{{ incoming_requests_count }}</span><span class="sr-only">, {{ incoming_requests_count }} pending request{{ incoming_requests_count|pluralize }}</span>{% endif %}
+          </a>
         </nav>
         <div class="nav__account">
           <a class="nav__identity{% if current == 'profile' %} nav__identity--active{% endif %}" href="{% url 'profile' %}" title="Profile"{% if current == 'profile' %} aria-current="page"{% endif %}>
@@ -97,6 +100,7 @@
           <a href="{% url 'dashboard' %}">Dashboard</a>
           <a href="{% url 'tracer_editor' %}">Tracer</a>
           <a href="{% url 'tracer_history' %}">History</a>
+          <a href="{% url 'connections' %}">Connections</a>
         {% else %}
           <a href="{% url 'landing' %}">Home</a>
           <a href="{% url 'login' %}">Log in</a>
