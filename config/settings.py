@@ -131,6 +131,13 @@ LOGIN_URL = "login"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# Supabase Storage for profile pictures. All three come from .env and stay
+# on the server (never put the service key in a template or JS). Leave
+# SUPABASE_URL or the key blank to keep avatars in local media/ instead.
+SUPABASE_URL = config("SUPABASE_URL", default="")
+SUPABASE_SERVICE_ROLE_KEY = config("SUPABASE_SERVICE_ROLE_KEY", default="")
+SUPABASE_AVATAR_BUCKET = config("SUPABASE_AVATAR_BUCKET", default="avatars")
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
