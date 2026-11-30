@@ -5,8 +5,25 @@
 
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap');
 
-:root {
-  /* color */
+/* ==========================================================================
+   General themes
+   Every app color comes from these variables. A general theme is one
+   [data-theme="key"] block below plus one entry in GENERAL_THEMES
+   (apps/profile/themes.py). The <html> tag carries the active key. A
+   block also works on any smaller element, which is how the settings
+   page draws each theme card in its own colors.
+
+   Editor colors are separate: see shared/codebox-themes.css.
+
+   Tokens: --bg --surface --surface-2 --border --text --text-dim
+           --text-faint --accent --accent-soft --accent-ink --accent-hover
+           --edge --edge-soft --danger --danger-soft
+   ========================================================================== */
+
+/* Kodo Classic Dark (dark) - Kodo's original palette */
+:root,
+[data-theme="kodo-dark"] {
+  color-scheme: dark;
   --bg: #10131A;
   --surface: #171B24;
   --surface-2: #1E2330;
@@ -16,11 +33,277 @@
   --text-faint: #5B6373;
   --accent: #F2A33B;
   --accent-soft: rgba(242, 163, 59, 0.14);
+  --accent-ink: #1A1204;
+  --accent-hover: #FFB655;
   --edge: #5FC6B8;
   --edge-soft: rgba(95, 198, 184, 0.14);
   --danger: #E8636B;
   --danger-soft: rgba(232, 99, 107, 0.14);
+}
 
+/* Catppuccin Mocha (dark) - catppuccin.com/palette */
+[data-theme="mocha"] {
+  color-scheme: dark;
+  --bg: #181825;
+  --surface: #1E1E2E;
+  --surface-2: #313244;
+  --border: #45475A;
+  --text: #CDD6F4;
+  --text-dim: #A6ADC8;
+  --text-faint: #7F849C;
+  --accent: #CBA6F7;
+  --accent-soft: rgba(203, 166, 247, 0.14);
+  --accent-ink: #11111B;
+  --accent-hover: #DCC2FA;
+  --edge: #94E2D5;
+  --edge-soft: rgba(148, 226, 213, 0.14);
+  --danger: #F38BA8;
+  --danger-soft: rgba(243, 139, 168, 0.14);
+}
+
+/* Catppuccin Macchiato (dark) - catppuccin.com/palette */
+[data-theme="macchiato"] {
+  color-scheme: dark;
+  --bg: #1E2030;
+  --surface: #24273A;
+  --surface-2: #363A4F;
+  --border: #494D64;
+  --text: #CAD3F5;
+  --text-dim: #A5ADCB;
+  --text-faint: #8087A2;
+  --accent: #C6A0F6;
+  --accent-soft: rgba(198, 160, 246, 0.14);
+  --accent-ink: #181926;
+  --accent-hover: #D6BCF9;
+  --edge: #8BD5CA;
+  --edge-soft: rgba(139, 213, 202, 0.14);
+  --danger: #ED8796;
+  --danger-soft: rgba(237, 135, 150, 0.14);
+}
+
+/* Catppuccin Frappé (dark) - catppuccin.com/palette */
+[data-theme="frappe"] {
+  color-scheme: dark;
+  --bg: #292C3C;
+  --surface: #303446;
+  --surface-2: #414559;
+  --border: #51576D;
+  --text: #C6D0F5;
+  --text-dim: #A5ADCE;
+  --text-faint: #838BA7;
+  --accent: #CA9EE6;
+  --accent-soft: rgba(202, 158, 230, 0.14);
+  --accent-ink: #232634;
+  --accent-hover: #D9B9EE;
+  --edge: #81C8BE;
+  --edge-soft: rgba(129, 200, 190, 0.14);
+  --danger: #E78284;
+  --danger-soft: rgba(231, 130, 132, 0.14);
+}
+
+/* Dracula (dark) - draculatheme.com/contribute */
+[data-theme="dracula"] {
+  color-scheme: dark;
+  --bg: #21222C;
+  --surface: #282A36;
+  --surface-2: #343746;
+  --border: #44475A;
+  --text: #F8F8F2;
+  --text-dim: #C5C8DA;
+  --text-faint: #7D87B5;
+  --accent: #BD93F9;
+  --accent-soft: rgba(189, 147, 249, 0.14);
+  --accent-ink: #21222C;
+  --accent-hover: #CFAEFB;
+  --edge: #8BE9FD;
+  --edge-soft: rgba(139, 233, 253, 0.14);
+  --danger: #FF5555;
+  --danger-soft: rgba(255, 85, 85, 0.14);
+}
+
+/* Tokyo Night (dark) - enkia/tokyo-night-vscode-theme */
+[data-theme="tokyo-night"] {
+  color-scheme: dark;
+  --bg: #16161E;
+  --surface: #1A1B26;
+  --surface-2: #24283B;
+  --border: #2F3549;
+  --text: #C0CAF5;
+  --text-dim: #A9B1D6;
+  --text-faint: #737AA2;
+  --accent: #7AA2F7;
+  --accent-soft: rgba(122, 162, 247, 0.14);
+  --accent-ink: #16161E;
+  --accent-hover: #9AB8FA;
+  --edge: #73DACA;
+  --edge-soft: rgba(115, 218, 202, 0.14);
+  --danger: #F7768E;
+  --danger-soft: rgba(247, 118, 142, 0.14);
+}
+
+/* Ayu Mirage (dark) - ayu-theme/ayu-colors */
+[data-theme="ayu-mirage"] {
+  color-scheme: dark;
+  --bg: #1A1F29;
+  --surface: #1F2430;
+  --surface-2: #2A3040;
+  --border: #363E4F;
+  --text: #CCCAC2;
+  --text-dim: #A3A6AB;
+  --text-faint: #767F8F;
+  --accent: #FFCC66;
+  --accent-soft: rgba(255, 204, 102, 0.14);
+  --accent-ink: #1F2430;
+  --accent-hover: #FFD98A;
+  --edge: #95E6CB;
+  --edge-soft: rgba(149, 230, 203, 0.14);
+  --danger: #F28779;
+  --danger-soft: rgba(242, 135, 121, 0.14);
+}
+
+/* One Dark Pro (dark) - Binaryify/OneDark-Pro */
+[data-theme="one-dark"] {
+  color-scheme: dark;
+  --bg: #21252B;
+  --surface: #282C34;
+  --surface-2: #2F343E;
+  --border: #3E4451;
+  --text: #D7DAE0;
+  --text-dim: #ABB2BF;
+  --text-faint: #7F848E;
+  --accent: #61AFEF;
+  --accent-soft: rgba(97, 175, 239, 0.14);
+  --accent-ink: #1E2127;
+  --accent-hover: #82C0F3;
+  --edge: #98C379;
+  --edge-soft: rgba(152, 195, 121, 0.14);
+  --danger: #E06C75;
+  --danger-soft: rgba(224, 108, 117, 0.14);
+}
+
+/* Nord (dark) - nordtheme.com */
+[data-theme="nord"] {
+  color-scheme: dark;
+  --bg: #2E3440;
+  --surface: #3B4252;
+  --surface-2: #434C5E;
+  --border: #4C566A;
+  --text: #ECEFF4;
+  --text-dim: #D8DEE9;
+  --text-faint: #9CA6B9;
+  --accent: #88C0D0;
+  --accent-soft: rgba(136, 192, 208, 0.14);
+  --accent-ink: #2E3440;
+  --accent-hover: #A3D3DF;
+  --edge: #A3BE8C;
+  --edge-soft: rgba(163, 190, 140, 0.14);
+  --danger: #EE9CA3;
+  --danger-soft: rgba(238, 156, 163, 0.14);
+}
+
+/* Kodo Classic Light (light) - Kodo's original light palette */
+[data-theme="kodo-light"] {
+  color-scheme: light;
+  --bg: #F6F5F1;
+  --surface: #FFFFFF;
+  --surface-2: #EFEDE6;
+  --border: #DAD6CC;
+  --text: #1B1D22;
+  --text-dim: #5B6373;
+  --text-faint: #7E8390;
+  --accent: #C97A1A;
+  --accent-soft: rgba(201, 122, 26, 0.10);
+  --accent-ink: #FFFFFF;
+  --accent-hover: #B06A12;
+  --edge: #2A8C7F;
+  --edge-soft: rgba(42, 140, 127, 0.10);
+  --danger: #C43F47;
+  --danger-soft: rgba(196, 63, 71, 0.10);
+}
+
+/* Catppuccin Latte (light) - catppuccin.com/palette */
+[data-theme="latte"] {
+  color-scheme: light;
+  --bg: #E6E9EF;
+  --surface: #EFF1F5;
+  --surface-2: #DCE0E8;
+  --border: #CCD0DA;
+  --text: #4C4F69;
+  --text-dim: #5C5F77;
+  --text-faint: #6C6F85;
+  --accent: #8839EF;
+  --accent-soft: rgba(136, 57, 239, 0.10);
+  --accent-ink: #EFF1F5;
+  --accent-hover: #7287FD;
+  --edge: #0F7478;
+  --edge-soft: rgba(15, 116, 120, 0.10);
+  --danger: #D20F39;
+  --danger-soft: rgba(210, 15, 57, 0.10);
+}
+
+/* Sakura (light) - Kodo's cherry-blossom palette */
+[data-theme="sakura"] {
+  color-scheme: light;
+  --bg: #FBEFF2;
+  --surface: #FFFAFB;
+  --surface-2: #F6E1E7;
+  --border: #EBCBD5;
+  --text: #3D2B35;
+  --text-dim: #6E5462;
+  --text-faint: #8A6E7C;
+  --accent: #C2185B;
+  --accent-soft: rgba(194, 24, 91, 0.10);
+  --accent-ink: #FFFFFF;
+  --accent-hover: #A3144C;
+  --edge: #2E7D6B;
+  --edge-soft: rgba(46, 125, 107, 0.10);
+  --danger: #B42318;
+  --danger-soft: rgba(180, 35, 24, 0.10);
+}
+
+/* Ayu Light (light) - ayu-theme/ayu-colors (darkened for contrast) */
+[data-theme="ayu-light"] {
+  color-scheme: light;
+  --bg: #F3F4F5;
+  --surface: #FCFCFC;
+  --surface-2: #ECEEF0;
+  --border: #D8DCE0;
+  --text: #3E4349;
+  --text-dim: #5C6166;
+  --text-faint: #737A82;
+  --accent: #B45B17;
+  --accent-soft: rgba(180, 91, 23, 0.10);
+  --accent-ink: #FFFFFF;
+  --accent-hover: #9A4D12;
+  --edge: #597F00;
+  --edge-soft: rgba(89, 127, 0, 0.10);
+  --danger: #D24545;
+  --danger-soft: rgba(210, 69, 69, 0.10);
+}
+
+/* GitHub Light (light) - primer/primitives */
+[data-theme="github-light"] {
+  color-scheme: light;
+  --bg: #F6F8FA;
+  --surface: #FFFFFF;
+  --surface-2: #EFF2F5;
+  --border: #D0D7DE;
+  --text: #1F2328;
+  --text-dim: #59636E;
+  --text-faint: #6E7781;
+  --accent: #0969DA;
+  --accent-soft: rgba(9, 105, 218, 0.10);
+  --accent-ink: #FFFFFF;
+  --accent-hover: #0858B9;
+  --edge: #1A7F37;
+  --edge-soft: rgba(26, 127, 55, 0.10);
+  --danger: #CF222E;
+  --danger-soft: rgba(207, 34, 46, 0.10);
+}
+
+
+/* Theme-independent tokens */
+:root {
   /* type */
   --font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -31,8 +314,6 @@
 }
 
 * { box-sizing: border-box; }
-
-html { color-scheme: dark; }
 
 body {
   margin: 0;
@@ -85,9 +366,9 @@ p { margin: 0; }
 
 .btn--primary {
   background: var(--accent);
-  color: #1A1204;
+  color: var(--accent-ink);
 }
-.btn--primary:hover { background: #ffb655; }
+.btn--primary:hover { background: var(--accent-hover); }
 
 .btn--ghost {
   background: transparent;
@@ -100,17 +381,29 @@ p { margin: 0; }
 
 .btn--sm { padding: 8px 14px; font-size: 13px; }
 
-/* --- nav ---------------------------------------------------------------- */
+/* --- nav ----------------------------------------------------------------
+   Logged in:  logo | primary (Dashboard, Tracer, History) | account
+               (avatar + name, Settings, Log out).
+   Primary items show icon + label; below 760px they collapse to icons
+   and show their label as a tooltip instead. Account items are always
+   icon buttons with tooltips.
+   ------------------------------------------------------------------------- */
 
 .nav {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
 }
 
 .nav__row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 18px 0;
+  gap: 24px;
+  padding-top: 12px;     /* top/bottom only: .container sets the side padding */
+  padding-bottom: 12px;
+  min-height: 62px;
 }
 
 .nav__logo {
@@ -131,16 +424,129 @@ p { margin: 0; }
   display: flex;
   align-items: center;
   gap: 12px;
+  margin-left: auto;
+}
+
+.nav__primary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav__account {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.nav__item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-dim);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.nav__item:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.nav__item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nav__item--active,
+.nav__item--active:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+
+.nav__item--icon {
+  width: 36px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* tooltip: shown on hover and keyboard focus for items whose label is hidden */
+.nav__item[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  transform: translate(-50%, -4px);
+  padding: 5px 9px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 60;
+}
+
+.nav__item--icon[data-tooltip]:hover::after,
+.nav__item--icon[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+.nav__account .nav__item--icon:last-child[data-tooltip]::after {
+  left: auto;
+  right: 0;
+  transform: translate(0, -4px);
+}
+
+.nav__account .nav__item--icon:last-child[data-tooltip]:hover::after,
+.nav__account .nav__item--icon:last-child[data-tooltip]:focus-visible::after {
+  transform: translate(0, 0);
 }
 
 .nav__identity {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 36px;
+  padding: 0 10px 0 6px;
+  margin-right: 4px;
+  border-radius: var(--radius);
   text-decoration: none;
-  padding-right: 12px;
-  border-right: 1px solid var(--border);
+  transition: background-color 0.15s ease;
 }
+
+.nav__identity:hover { background: var(--surface-2); }
+
+.nav__identity:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.nav__identity--active .nav__user { color: var(--accent); }
+.nav__identity--active .nav__avatar { border-color: var(--accent); }
 
 .nav__avatar {
   width: 24px;
@@ -159,30 +565,41 @@ p { margin: 0; }
   font-size: 11px;
 }
 
-.nav__menu {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding-right: 12px;
-  border-right: 1px solid var(--border);
-}
-
-.nav__menu-link {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  color: var(--text-dim);
-  text-decoration: none;
-}
-
-.nav__menu-link:hover { color: var(--text); }
-
-.nav__logout-form { display: inline; }
+.nav__logout-form { display: inline; margin: 0; }
 
 .nav__user {
   font-family: var(--font-mono);
   font-size: 13px;
   color: var(--text-dim);
-  margin-right: 4px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (max-width: 760px) {
+  .nav__row { gap: 12px; }
+  .nav__label { display: none; }
+  .nav__primary .nav__item {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .nav__primary .nav__item[data-tooltip]:hover::after,
+  .nav__primary .nav__item[data-tooltip]:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  .nav__user { display: none; }
+  .nav__identity { padding: 0 6px; margin-right: 0; }
 }
 
 /* --- footer ---------------------------------------------------------------- */
@@ -261,24 +678,6 @@ p { margin: 0; }
   padding: 11px 13px;
   font-size: 13.5px;
   margin-bottom: 20px;
-}
-
-/* ==========================================================================
-   Light theme override
-   ========================================================================== */
-
-body.theme-light {
-  --bg: #F6F5F1;
-  --surface: #FFFFFF;
-  --surface-2: #EFEDE6;
-  --border: #DAD6CC;
-  --text: #1B1D22;
-  --text-dim: #5B6373;
-  --text-faint: #8A8F9C;
-  --accent: #C97A1A;
-  --accent-soft: rgba(201, 122, 26, 0.12);
-  --danger: #C43F47;
-  --danger-soft: rgba(196, 63, 71, 0.10);
 }
 
 /* ==========================================================================

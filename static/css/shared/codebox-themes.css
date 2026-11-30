@@ -1,0 +1,676 @@
+/* ==========================================================================
+   kodo — codebox (code editor) themes
+   location: static/css/shared/codebox-themes.css
+
+   One [data-code-theme="key"] block per editor theme. Keys and labels are
+   listed in apps/profile/themes.py (CODE_THEMES); every key there needs a
+   block here. The <html> tag carries the active key, chosen in the Tracer.
+   Loaded only by pages that show code (tracer pages, settings preview),
+   so editor colors never leak into the rest of the app.
+
+   Tokens:
+     --cb-bg            editor background
+     --cb-text          default text (also the caret line text)
+     --cb-gutter        inactive line numbers
+     --cb-gutter-active line number of the active / traced line
+     --cb-line          active line background
+     --cb-selection     selected text background
+     --cb-caret         text cursor
+     --syn-*            one per token type from static/js/shared/highlight.js
+
+   Colors follow each theme's published palette. A few token colors are
+   nudged lighter or darker so every token keeps a 4.5:1 contrast ratio
+   with the background (3:1 for comments and punctuation).
+   ========================================================================== */
+
+/* Kodo Classic - Kodo's original palette */
+:root,
+[data-code-theme="kodo"] {
+  --cb-bg: #10131A;
+  --cb-text: #ECE9E2;
+  --cb-gutter: #4A5263;
+  --cb-gutter-active: #F2A33B;
+  --cb-line: rgba(242, 163, 59, 0.10);
+  --cb-selection: rgba(242, 163, 59, 0.26);
+  --cb-caret: #F2A33B;
+  --syn-keyword: #F2A33B;
+  --syn-function: #7FB2F0;
+  --syn-class: #E9C46A;
+  --syn-builtin: #E8636B;
+  --syn-string: #5FC6B8;
+  --syn-number: #F28F6B;
+  --syn-bool: #F28F6B;
+  --syn-none: #F28F6B;
+  --syn-comment: #6B7385;
+  --syn-operator: #9AA1B0;
+  --syn-punct: #7A8294;
+  --syn-self: #E8636B;
+  --syn-param: #E8A0A6;
+  --syn-property: #B7C2F0;
+  --syn-decorator: #D49BE8;
+}
+
+/* Kodo Classic Light - Kodo's original light palette */
+[data-code-theme="kodo-light"] {
+  --cb-bg: #FBFAF7;
+  --cb-text: #1B1D22;
+  --cb-gutter: #B4B0A6;
+  --cb-gutter-active: #C97A1A;
+  --cb-line: rgba(201, 122, 26, 0.09);
+  --cb-selection: rgba(201, 122, 26, 0.22);
+  --cb-caret: #C97A1A;
+  --syn-keyword: #AA5F1B;
+  --syn-function: #2F5FB3;
+  --syn-class: #8A5F00;
+  --syn-builtin: #C43F47;
+  --syn-string: #2A7F3A;
+  --syn-number: #B54B12;
+  --syn-bool: #B54B12;
+  --syn-none: #B54B12;
+  --syn-comment: #7E8390;
+  --syn-operator: #397A94;
+  --syn-punct: #6B7180;
+  --syn-self: #C43F47;
+  --syn-param: #A8445A;
+  --syn-property: #5160B8;
+  --syn-decorator: #9A48AA;
+}
+
+/* Catppuccin Mocha - catppuccin.com/palette */
+[data-code-theme="mocha"] {
+  --cb-bg: #1E1E2E;
+  --cb-text: #CDD6F4;
+  --cb-gutter: #585B70;
+  --cb-gutter-active: #B4BEFE;
+  --cb-line: rgba(49, 50, 68, 0.75);
+  --cb-selection: rgba(147, 153, 178, 0.28);
+  --cb-caret: #F5E0DC;
+  --syn-keyword: #CBA6F7;
+  --syn-function: #89B4FA;
+  --syn-class: #F9E2AF;
+  --syn-builtin: #F38BA8;
+  --syn-string: #A6E3A1;
+  --syn-number: #FAB387;
+  --syn-bool: #FAB387;
+  --syn-none: #FAB387;
+  --syn-comment: #9399B2;
+  --syn-operator: #89DCEB;
+  --syn-punct: #9399B2;
+  --syn-self: #F38BA8;
+  --syn-param: #EBA0AC;
+  --syn-property: #B4BEFE;
+  --syn-decorator: #F5C2E7;
+}
+
+/* Catppuccin Macchiato - catppuccin.com/palette */
+[data-code-theme="macchiato"] {
+  --cb-bg: #24273A;
+  --cb-text: #CAD3F5;
+  --cb-gutter: #5B6078;
+  --cb-gutter-active: #B7BDF8;
+  --cb-line: rgba(54, 58, 79, 0.75);
+  --cb-selection: rgba(147, 154, 183, 0.28);
+  --cb-caret: #F4DBD6;
+  --syn-keyword: #C6A0F6;
+  --syn-function: #8AADF4;
+  --syn-class: #EED49F;
+  --syn-builtin: #ED8796;
+  --syn-string: #A6DA95;
+  --syn-number: #F5A97F;
+  --syn-bool: #F5A97F;
+  --syn-none: #F5A97F;
+  --syn-comment: #939AB7;
+  --syn-operator: #91D7E3;
+  --syn-punct: #939AB7;
+  --syn-self: #ED8796;
+  --syn-param: #EE99A0;
+  --syn-property: #B7BDF8;
+  --syn-decorator: #F5BDE6;
+}
+
+/* Catppuccin Frappé - catppuccin.com/palette */
+[data-code-theme="frappe"] {
+  --cb-bg: #303446;
+  --cb-text: #C6D0F5;
+  --cb-gutter: #626880;
+  --cb-gutter-active: #BABBF1;
+  --cb-line: rgba(65, 69, 89, 0.75);
+  --cb-selection: rgba(148, 156, 187, 0.28);
+  --cb-caret: #F2D5CF;
+  --syn-keyword: #CA9EE6;
+  --syn-function: #8CAAEE;
+  --syn-class: #E5C890;
+  --syn-builtin: #E78284;
+  --syn-string: #A6D189;
+  --syn-number: #EF9F76;
+  --syn-bool: #EF9F76;
+  --syn-none: #EF9F76;
+  --syn-comment: #949CBB;
+  --syn-operator: #99D1DB;
+  --syn-punct: #949CBB;
+  --syn-self: #E78284;
+  --syn-param: #EA999C;
+  --syn-property: #BABBF1;
+  --syn-decorator: #F4B8E4;
+}
+
+/* Catppuccin Latte - catppuccin.com/palette */
+[data-code-theme="latte"] {
+  --cb-bg: #EFF1F5;
+  --cb-text: #4C4F69;
+  --cb-gutter: #9CA0B0;
+  --cb-gutter-active: #7287FD;
+  --cb-line: rgba(204, 208, 218, 0.55);
+  --cb-selection: rgba(124, 127, 147, 0.25);
+  --cb-caret: #DC8A78;
+  --syn-keyword: #8839EF;
+  --syn-function: #1D63EE;
+  --syn-class: #9D5E0C;
+  --syn-builtin: #D20F39;
+  --syn-string: #317B21;
+  --syn-number: #B84A06;
+  --syn-bool: #B84A06;
+  --syn-none: #B84A06;
+  --syn-comment: #7C7F93;
+  --syn-operator: #0774A3;
+  --syn-punct: #7C7F93;
+  --syn-self: #D20F39;
+  --syn-param: #C43B47;
+  --syn-property: #5161D5;
+  --syn-decorator: #AD478E;
+}
+
+/* Sakura - Kodo's cherry-blossom palette */
+[data-code-theme="sakura"] {
+  --cb-bg: #FFF7F9;
+  --cb-text: #4A3540;
+  --cb-gutter: #D9B6C3;
+  --cb-gutter-active: #C2185B;
+  --cb-line: rgba(248, 207, 220, 0.45);
+  --cb-selection: rgba(214, 51, 108, 0.18);
+  --cb-caret: #D6336C;
+  --syn-keyword: #C2185B;
+  --syn-function: #7B4FC4;
+  --syn-class: #9A4E1C;
+  --syn-builtin: #23806F;
+  --syn-string: #4F7F2E;
+  --syn-number: #C43C6A;
+  --syn-bool: #C43C6A;
+  --syn-none: #C43C6A;
+  --syn-comment: #9A7585;
+  --syn-operator: #A2557A;
+  --syn-punct: #86707B;
+  --syn-self: #C2185B;
+  --syn-param: #9B4B74;
+  --syn-property: #5C55A8;
+  --syn-decorator: #AF527A;
+}
+
+/* Dracula - draculatheme.com/contribute */
+[data-code-theme="dracula"] {
+  --cb-bg: #282A36;
+  --cb-text: #F8F8F2;
+  --cb-gutter: #6272A4;
+  --cb-gutter-active: #F8F8F2;
+  --cb-line: rgba(68, 71, 90, 0.55);
+  --cb-selection: #44475A;
+  --cb-caret: #F8F8F0;
+  --syn-keyword: #FF79C6;
+  --syn-function: #50FA7B;
+  --syn-class: #8BE9FD;
+  --syn-builtin: #8BE9FD;
+  --syn-string: #F1FA8C;
+  --syn-number: #BD93F9;
+  --syn-bool: #BD93F9;
+  --syn-none: #BD93F9;
+  --syn-comment: #7B88B8;
+  --syn-operator: #FF79C6;
+  --syn-punct: #F8F8F2;
+  --syn-self: #BD93F9;
+  --syn-param: #FFB86C;
+  --syn-property: #F8F8F2;
+  --syn-decorator: #50FA7B;
+}
+
+/* Monokai - Monokai (Wimer Hazenberg) */
+[data-code-theme="monokai"] {
+  --cb-bg: #272822;
+  --cb-text: #F8F8F2;
+  --cb-gutter: #90908A;
+  --cb-gutter-active: #F8F8F2;
+  --cb-line: #3E3D32;
+  --cb-selection: #49483E;
+  --cb-caret: #F8F8F0;
+  --syn-keyword: #FA4B8A;
+  --syn-function: #A6E22E;
+  --syn-class: #A6E22E;
+  --syn-builtin: #66D9EF;
+  --syn-string: #E6DB74;
+  --syn-number: #AE81FF;
+  --syn-bool: #AE81FF;
+  --syn-none: #AE81FF;
+  --syn-comment: #8F8A73;
+  --syn-operator: #FA4B8A;
+  --syn-punct: #F8F8F2;
+  --syn-self: #FD971F;
+  --syn-param: #FD971F;
+  --syn-property: #F8F8F2;
+  --syn-decorator: #A6E22E;
+}
+
+/* Tokyo Night - enkia/tokyo-night-vscode-theme */
+[data-code-theme="tokyo-night"] {
+  --cb-bg: #1A1B26;
+  --cb-text: #C0CAF5;
+  --cb-gutter: #3B4261;
+  --cb-gutter-active: #737AA2;
+  --cb-line: #1E202E;
+  --cb-selection: #33467C;
+  --cb-caret: #C0CAF5;
+  --syn-keyword: #BB9AF7;
+  --syn-function: #7AA2F7;
+  --syn-class: #2AC3DE;
+  --syn-builtin: #7DCFFF;
+  --syn-string: #9ECE6A;
+  --syn-number: #FF9E64;
+  --syn-bool: #FF9E64;
+  --syn-none: #FF9E64;
+  --syn-comment: #6A73A0;
+  --syn-operator: #89DDFF;
+  --syn-punct: #A9B1D6;
+  --syn-self: #F7768E;
+  --syn-param: #E0AF68;
+  --syn-property: #73DACA;
+  --syn-decorator: #BB9AF7;
+}
+
+/* Tokyo Night Storm - enkia/tokyo-night-vscode-theme */
+[data-code-theme="tokyo-storm"] {
+  --cb-bg: #24283B;
+  --cb-text: #C0CAF5;
+  --cb-gutter: #3B4261;
+  --cb-gutter-active: #737AA2;
+  --cb-line: #292E42;
+  --cb-selection: #364A82;
+  --cb-caret: #C0CAF5;
+  --syn-keyword: #BB9AF7;
+  --syn-function: #7AA2F7;
+  --syn-class: #2AC3DE;
+  --syn-builtin: #7DCFFF;
+  --syn-string: #9ECE6A;
+  --syn-number: #FF9E64;
+  --syn-bool: #FF9E64;
+  --syn-none: #FF9E64;
+  --syn-comment: #6F79A8;
+  --syn-operator: #89DDFF;
+  --syn-punct: #A9B1D6;
+  --syn-self: #F7768E;
+  --syn-param: #E0AF68;
+  --syn-property: #73DACA;
+  --syn-decorator: #BB9AF7;
+}
+
+/* Tokyo Night Day - enkia/tokyo-night-vscode-theme */
+[data-code-theme="tokyo-day"] {
+  --cb-bg: #E1E2E7;
+  --cb-text: #3760BF;
+  --cb-gutter: #A8AECB;
+  --cb-gutter-active: #68709A;
+  --cb-line: #D5D6DB;
+  --cb-selection: #B7C1E3;
+  --cb-caret: #3760BF;
+  --syn-keyword: #7847BD;
+  --syn-function: #2D5DCC;
+  --syn-class: #0F6B7E;
+  --syn-builtin: #00627F;
+  --syn-string: #4F6B33;
+  --syn-number: #9C5100;
+  --syn-bool: #9C5100;
+  --syn-none: #9C5100;
+  --syn-comment: #6B72A0;
+  --syn-operator: #006A83;
+  --syn-punct: #4F5E9E;
+  --syn-self: #C2184C;
+  --syn-param: #7A5D33;
+  --syn-property: #0D715F;
+  --syn-decorator: #7847BD;
+}
+
+/* Ayu Dark - ayu-theme/ayu-colors */
+[data-code-theme="ayu-dark"] {
+  --cb-bg: #0B0E14;
+  --cb-text: #BFBDB6;
+  --cb-gutter: #3D424D;
+  --cb-gutter-active: #6C7380;
+  --cb-line: #131721;
+  --cb-selection: #1B3A5B;
+  --cb-caret: #E6B450;
+  --syn-keyword: #FF8F40;
+  --syn-function: #FFB454;
+  --syn-class: #59C2FF;
+  --syn-builtin: #39BAE6;
+  --syn-string: #AAD94C;
+  --syn-number: #D2A6FF;
+  --syn-bool: #D2A6FF;
+  --syn-none: #D2A6FF;
+  --syn-comment: #6C7380;
+  --syn-operator: #F29668;
+  --syn-punct: #8A8986;
+  --syn-self: #F07178;
+  --syn-param: #D2A6FF;
+  --syn-property: #F07178;
+  --syn-decorator: #E6C08A;
+}
+
+/* Ayu Mirage - ayu-theme/ayu-colors */
+[data-code-theme="ayu-mirage"] {
+  --cb-bg: #1F2430;
+  --cb-text: #CCCAC2;
+  --cb-gutter: #4C5463;
+  --cb-gutter-active: #8A9199;
+  --cb-line: #1A1F29;
+  --cb-selection: #33415E;
+  --cb-caret: #FFCC66;
+  --syn-keyword: #FFAD66;
+  --syn-function: #FFD173;
+  --syn-class: #73D0FF;
+  --syn-builtin: #5CCFE6;
+  --syn-string: #D5FF80;
+  --syn-number: #DFBFFF;
+  --syn-bool: #DFBFFF;
+  --syn-none: #DFBFFF;
+  --syn-comment: #7A8597;
+  --syn-operator: #F29E74;
+  --syn-punct: #8A9199;
+  --syn-self: #F28779;
+  --syn-param: #DFBFFF;
+  --syn-property: #F28779;
+  --syn-decorator: #FFDFB3;
+}
+
+/* Ayu Light - ayu-theme/ayu-colors (darkened for contrast) */
+[data-code-theme="ayu-light"] {
+  --cb-bg: #FCFCFC;
+  --cb-text: #5C6166;
+  --cb-gutter: #C5C8CC;
+  --cb-gutter-active: #8A9199;
+  --cb-line: #F3F4F5;
+  --cb-selection: #D3E1F5;
+  --cb-caret: #FF9940;
+  --syn-keyword: #B45B17;
+  --syn-function: #9C6A0B;
+  --syn-class: #2979B4;
+  --syn-builtin: #277C97;
+  --syn-string: #597F00;
+  --syn-number: #8D5FBD;
+  --syn-bool: #8D5FBD;
+  --syn-none: #8D5FBD;
+  --syn-comment: #8A9199;
+  --syn-operator: #B05D2D;
+  --syn-punct: #7D838B;
+  --syn-self: #C24D4D;
+  --syn-param: #8D5FBD;
+  --syn-property: #C24D4D;
+  --syn-decorator: #916C34;
+}
+
+/* One Dark Pro - Binaryify/OneDark-Pro */
+[data-code-theme="one-dark"] {
+  --cb-bg: #282C34;
+  --cb-text: #E1727B;
+  --cb-gutter: #495162;
+  --cb-gutter-active: #ABB2BF;
+  --cb-line: #2C313C;
+  --cb-selection: #3E4451;
+  --cb-caret: #528BFF;
+  --syn-keyword: #C678DD;
+  --syn-function: #61AFEF;
+  --syn-class: #E5C07B;
+  --syn-builtin: #56B6C2;
+  --syn-string: #98C379;
+  --syn-number: #D19A66;
+  --syn-bool: #D19A66;
+  --syn-none: #D19A66;
+  --syn-comment: #7F848E;
+  --syn-operator: #56B6C2;
+  --syn-punct: #ABB2BF;
+  --syn-self: #E5C07B;
+  --syn-param: #D19A66;
+  --syn-property: #E1727B;
+  --syn-decorator: #61AFEF;
+}
+
+/* Night Owl - sdras/night-owl-vscode-theme */
+[data-code-theme="night-owl"] {
+  --cb-bg: #011627;
+  --cb-text: #D6DEEB;
+  --cb-gutter: #4B6479;
+  --cb-gutter-active: #C5E4FD;
+  --cb-line: #0B2942;
+  --cb-selection: #1D3B53;
+  --cb-caret: #80A4C2;
+  --syn-keyword: #C792EA;
+  --syn-function: #82AAFF;
+  --syn-class: #FFCB8B;
+  --syn-builtin: #C5E478;
+  --syn-string: #ECC48D;
+  --syn-number: #F78C6C;
+  --syn-bool: #FF5874;
+  --syn-none: #FF5874;
+  --syn-comment: #7A8F8F;
+  --syn-operator: #C792EA;
+  --syn-punct: #7FDBCA;
+  --syn-self: #7FDBCA;
+  --syn-param: #D7DBE0;
+  --syn-property: #BAEBE2;
+  --syn-decorator: #C5E478;
+}
+
+/* GitHub Dark - primer/github-vscode-theme */
+[data-code-theme="github-dark"] {
+  --cb-bg: #0D1117;
+  --cb-text: #E6EDF3;
+  --cb-gutter: #6E7681;
+  --cb-gutter-active: #E6EDF3;
+  --cb-line: #161B22;
+  --cb-selection: #264F78;
+  --cb-caret: #58A6FF;
+  --syn-keyword: #FF7B72;
+  --syn-function: #D2A8FF;
+  --syn-class: #FFA657;
+  --syn-builtin: #79C0FF;
+  --syn-string: #A5D6FF;
+  --syn-number: #79C0FF;
+  --syn-bool: #79C0FF;
+  --syn-none: #79C0FF;
+  --syn-comment: #8B949E;
+  --syn-operator: #FF7B72;
+  --syn-punct: #C9D1D9;
+  --syn-self: #79C0FF;
+  --syn-param: #FFA657;
+  --syn-property: #79C0FF;
+  --syn-decorator: #D2A8FF;
+}
+
+/* GitHub Light - primer/github-vscode-theme */
+[data-code-theme="github-light"] {
+  --cb-bg: #FFFFFF;
+  --cb-text: #1F2328;
+  --cb-gutter: #8C959F;
+  --cb-gutter-active: #1F2328;
+  --cb-line: #F6F8FA;
+  --cb-selection: #C8DCF5;
+  --cb-caret: #0969DA;
+  --syn-keyword: #CF222E;
+  --syn-function: #8250DF;
+  --syn-class: #953800;
+  --syn-builtin: #0550AE;
+  --syn-string: #0A3069;
+  --syn-number: #0550AE;
+  --syn-bool: #0550AE;
+  --syn-none: #0550AE;
+  --syn-comment: #59636E;
+  --syn-operator: #CF222E;
+  --syn-punct: #1F2328;
+  --syn-self: #0550AE;
+  --syn-param: #953800;
+  --syn-property: #0550AE;
+  --syn-decorator: #8250DF;
+}
+
+/* Shades of Purple - ahmadawais/shades-of-purple-vscode */
+[data-code-theme="shades-purple"] {
+  --cb-bg: #2D2B55;
+  --cb-text: #FFFFFF;
+  --cb-gutter: #A599E9;
+  --cb-gutter-active: #FAD000;
+  --cb-line: #1F1F41;
+  --cb-selection: #5A3F99;
+  --cb-caret: #FAD000;
+  --syn-keyword: #FF9D00;
+  --syn-function: #FAD000;
+  --syn-class: #FB94FF;
+  --syn-builtin: #80FFBB;
+  --syn-string: #A5FF90;
+  --syn-number: #FF628C;
+  --syn-bool: #FF628C;
+  --syn-none: #FF628C;
+  --syn-comment: #B362FF;
+  --syn-operator: #FF9D00;
+  --syn-punct: #E1EFFF;
+  --syn-self: #FB94FF;
+  --syn-param: #FFEE80;
+  --syn-property: #9EFFFF;
+  --syn-decorator: #FF9D00;
+}
+
+/* Noctis - liviuschera/noctis */
+[data-code-theme="noctis"] {
+  --cb-bg: #052529;
+  --cb-text: #B2CACD;
+  --cb-gutter: #3C6B70;
+  --cb-gutter-active: #B2CACD;
+  --cb-line: #073940;
+  --cb-selection: #0D5059;
+  --cb-caret: #85EFFF;
+  --syn-keyword: #DF769B;
+  --syn-function: #16A3B6;
+  --syn-class: #E4B781;
+  --syn-builtin: #49ACE9;
+  --syn-string: #49E9A6;
+  --syn-number: #8779EE;
+  --syn-bool: #8779EE;
+  --syn-none: #8779EE;
+  --syn-comment: #5B858B;
+  --syn-operator: #E66533;
+  --syn-punct: #B2CACD;
+  --syn-self: #D67E5C;
+  --syn-param: #E66533;
+  --syn-property: #E4B781;
+  --syn-decorator: #DF769B;
+}
+
+/* Moonlight - atomiks/moonlight-vscode-theme */
+[data-code-theme="moonlight"] {
+  --cb-bg: #222436;
+  --cb-text: #C8D3F5;
+  --cb-gutter: #444A73;
+  --cb-gutter-active: #828BB8;
+  --cb-line: #2F334D;
+  --cb-selection: #2D3F76;
+  --cb-caret: #C8D3F5;
+  --syn-keyword: #C099FF;
+  --syn-function: #82AAFF;
+  --syn-class: #FFC777;
+  --syn-builtin: #86E1FC;
+  --syn-string: #C3E88D;
+  --syn-number: #FF966C;
+  --syn-bool: #FF98A4;
+  --syn-none: #FF98A4;
+  --syn-comment: #7A88CF;
+  --syn-operator: #86E1FC;
+  --syn-punct: #B4C2F0;
+  --syn-self: #FF757F;
+  --syn-param: #FCA7EA;
+  --syn-property: #4FD6BE;
+  --syn-decorator: #C099FF;
+}
+
+/* Panda - tinkertrain/panda-syntax-vscode */
+[data-code-theme="panda"] {
+  --cb-bg: #292A2B;
+  --cb-text: #E6E6E6;
+  --cb-gutter: #676B79;
+  --cb-gutter-active: #E6E6E6;
+  --cb-line: #31353A;
+  --cb-selection: #3E4250;
+  --cb-caret: #FF2C6D;
+  --syn-keyword: #FF75B5;
+  --syn-function: #6FC1FF;
+  --syn-class: #FFCC95;
+  --syn-builtin: #45A9F9;
+  --syn-string: #19F9D8;
+  --syn-number: #FFB86C;
+  --syn-bool: #FF9AC1;
+  --syn-none: #FF9AC1;
+  --syn-comment: #7E8392;
+  --syn-operator: #F3F3F3;
+  --syn-punct: #BBBBBB;
+  --syn-self: #FFB86C;
+  --syn-param: #BBBBBB;
+  --syn-property: #F3F3F3;
+  --syn-decorator: #FF9AC1;
+}
+
+/* City Lights - yummygum/city-lights (comments lifted for contrast) */
+[data-code-theme="city-lights"] {
+  --cb-bg: #1D252C;
+  --cb-text: #B7C5D3;
+  --cb-gutter: #3A4855;
+  --cb-gutter-active: #718CA1;
+  --cb-line: #171D23;
+  --cb-selection: #2A3540;
+  --cb-caret: #528BFF;
+  --syn-keyword: #5EC4FF;
+  --syn-function: #68A1F0;
+  --syn-class: #70E1E8;
+  --syn-builtin: #33CED8;
+  --syn-string: #539AFC;
+  --syn-number: #E27E8D;
+  --syn-bool: #E27E8D;
+  --syn-none: #E27E8D;
+  --syn-comment: #5C7083;
+  --syn-operator: #5EC4FF;
+  --syn-punct: #718CA1;
+  --syn-self: #EBBF83;
+  --syn-param: #EBBF83;
+  --syn-property: #70E1E8;
+  --syn-decorator: #8BD49C;
+}
+
+/* Nord - nordtheme.com */
+[data-code-theme="nord"] {
+  --cb-bg: #2E3440;
+  --cb-text: #D8DEE9;
+  --cb-gutter: #4C566A;
+  --cb-gutter-active: #D8DEE9;
+  --cb-line: #3B4252;
+  --cb-selection: #434C5E;
+  --cb-caret: #D8DEE9;
+  --syn-keyword: #81A1C1;
+  --syn-function: #88C0D0;
+  --syn-class: #8FBCBB;
+  --syn-builtin: #88C0D0;
+  --syn-string: #A3BE8C;
+  --syn-number: #B691AF;
+  --syn-bool: #81A1C1;
+  --syn-none: #81A1C1;
+  --syn-comment: #7B88A1;
+  --syn-operator: #81A1C1;
+  --syn-punct: #ECEFF4;
+  --syn-self: #81A1C1;
+  --syn-param: #D8DEE9;
+  --syn-property: #D8DEE9;
+  --syn-decorator: #D18B74;
+}
+
