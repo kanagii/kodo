@@ -3,7 +3,9 @@
 {% extends "shared/base.html" %}
 {% load static %}
 {% block title %}Tracer — Kodo{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/tracer/tracer.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/shared/codebox-themes.css' %}">
+<link rel="stylesheet" href="{% static 'css/tracer/tracer.css' %}">
+<script src="{% static 'js/shared/highlight.js' %}"></script>{% endblock %}
 {% block content %}
 
 <section class="profile">
@@ -37,22 +39,74 @@
           <div class="tracer-editor__code-toolbar">
             <span class="mono tracer-editor__code-label">2 · your code</span>
             <span class="mono tracer-editor__code-hint">python only · tab to indent · brackets auto-close</span>
-            <button type="button" id="reset-template" class="btn btn--ghost btn--sm tracer-editor__reset" hidden>Reset to template</button>
           </div>
-          <div class="tracer-editor__code-wrap">
-            <div class="tracer-editor__gutter" id="code-gutter">1</div>
-            <textarea
-              name="code" id="code"
-              class="tracer-editor__textarea"
-              spellcheck="false"
-              placeholder="Pick a data structure above to load its starter code."
-              disabled
-              required>{{ code }}</textarea>
+
+          <div class="codebox">
+            <div class="codebox-bar">
+              <span class="codebox-bar__file mono" id="codebox-file">no structure picked</span>
+              <span class="codebox-bar__notice mono" id="reset-notice" role="status" aria-live="polite" hidden>
+                <span id="reset-notice-text">template restored</span>
+                <button type="button" class="codebox-bar__undo" id="reset-undo">Undo</button>
+              </span>
+              <div class="codebox-bar__actions">
+
+                <div class="codebox-theme" id="codebox-theme"
+                     data-url="{% url 'tracer_code_theme' %}"
+                     data-choice="{{ code_theme_choice }}"
+                     data-matching="{{ code_theme_matching }}"
+                     data-matching-label="{{ code_theme_matching_label }}">
+                  <button type="button" class="codebox-bar__btn codebox-theme__trigger" id="codebox-theme-trigger"
+                          aria-haspopup="listbox" aria-expanded="false" aria-controls="codebox-theme-menu"
+                          aria-label="Editor theme: {{ code_theme_active_label }}{% if not code_theme_choice %} (matching){% endif %}">
+                    {% include "shared/icon.html" with name="palette" %}
+                    <span class="codebox-theme__current mono" id="codebox-theme-current">{% if not code_theme_choice %}matching · {% endif %}{{ code_theme_active_label }}</span>
+                    {% include "shared/icon.html" with name="chevron-down" %}
+                  </button>
+                  <ul class="codebox-theme__menu" id="codebox-theme-menu" role="listbox" aria-label="Editor theme" hidden>
+                    <li class="codebox-theme__option codebox-theme__option--matching" role="option" tabindex="-1"
+                        data-value="" data-active="{{ code_theme_matching }}" aria-selected="{% if not code_theme_choice %}true{% else %}false{% endif %}">
+                      <span class="codebox-theme__swatch" data-code-theme="{{ code_theme_matching }}" aria-hidden="true"><i></i><i></i><i></i></span>
+                      <span class="codebox-theme__label">Use matching theme <span class="codebox-theme__hint">{{ code_theme_matching_label }}</span></span>
+                    </li>
+                    {% for group in code_theme_groups %}
+                      <li class="codebox-theme__group mono" role="presentation">{{ group.name }}</li>
+                      {% for t in group.themes %}
+                        <li class="codebox-theme__option" role="option" tabindex="-1"
+                            data-value="{{ t.key }}" data-active="{{ t.key }}"
+                            aria-selected="{% if code_theme_choice == t.key %}true{% else %}false{% endif %}">
+                          <span class="codebox-theme__swatch" data-code-theme="{{ t.key }}" aria-hidden="true"><i></i><i></i><i></i></span>
+                          <span class="codebox-theme__label">{{ t.label }}</span>
+                        </li>
+                      {% endfor %}
+                    {% endfor %}
+                  </ul>
+                </div>
+
+                <button type="button" class="codebox-bar__btn codebox-bar__btn--icon" id="reset-template"
+                        aria-label="Reset to template" data-tooltip="Reset to template" disabled>
+                  {% include "shared/icon.html" with name="rotate-ccw" %}
+                </button>
+              </div>
+            </div>
+
+            <div class="tracer-editor__code-wrap">
+              <div class="tracer-editor__active-line" id="code-active-line" aria-hidden="true" hidden></div>
+              <div class="tracer-editor__gutter" id="code-gutter">1</div>
+              <pre class="tracer-editor__highlight mono" id="code-highlight" aria-hidden="true"></pre>
+              <textarea
+                name="code" id="code"
+                class="tracer-editor__textarea"
+                spellcheck="false"
+                placeholder="Pick a data structure above to load its starter code."
+                aria-label="Your code"
+                disabled
+                required>{{ code }}</textarea>
+            </div>
           </div>
 
           <details class="trace-driver" id="driver-preview" hidden>
             <summary class="trace-driver__summary mono">Kodo runs this for you after your code</summary>
-            <pre class="trace-driver__code mono" id="driver-code"></pre>
+            <pre class="trace-driver__code code-syntax mono" id="driver-code"></pre>
             <p class="trace-driver__note">Only your code is traced, not these lines. If your code creates objects or calls functions itself at the bottom, Kodo skips this and runs yours instead.</p>
           </details>
         </div>
@@ -246,11 +300,72 @@
     .forEach(createCustomSelect);
 })();
 
-/* ---------- Code editor: line gutter, tab indent, auto-close ------------- */
+/* ---------- Code editor: line gutter, highlighting, tab indent, auto-close
+   Highlighting: the textarea's own text is transparent, and a <pre> with
+   the same font, padding and scroll position sits behind it showing the
+   colored copy. The textarea still does all the typing, so the form,
+   undo and selection work as before.
+   ------------------------------------------------------------------------- */
 (function () {
   const textarea = document.getElementById("code");
   const gutter = document.getElementById("code-gutter");
+  const highlight = document.getElementById("code-highlight");
+  const activeLine = document.getElementById("code-active-line");
   if (!textarea || !gutter) return;
+
+  let caretLine = 0; // 1-based line the caret is on, 0 = none
+
+  function syncScroll() {
+    gutter.scrollTop = textarea.scrollTop;
+    if (highlight) {
+      highlight.scrollTop = textarea.scrollTop;
+      highlight.scrollLeft = textarea.scrollLeft;
+    }
+    placeActiveLine();
+  }
+
+  // Active line: a band behind the code plus a brighter line number.
+  // Only shown while the editor has focus, like most code editors.
+  function placeActiveLine() {
+    if (!activeLine) return;
+    if (!caretLine || document.activeElement !== textarea || textarea.disabled) {
+      activeLine.hidden = true;
+      return;
+    }
+    const style = getComputedStyle(textarea);
+    const lineHeight = parseFloat(style.lineHeight);
+    const top = parseFloat(style.paddingTop) + (caretLine - 1) * lineHeight - textarea.scrollTop;
+    activeLine.style.top = top + "px";
+    activeLine.style.height = lineHeight + "px";
+    activeLine.hidden = false;
+  }
+
+  function updateCaretLine() {
+    const line = textarea.value.slice(0, textarea.selectionStart).split("\n").length;
+    const focused = document.activeElement === textarea;
+    const next = focused ? line : 0;
+    if (next !== caretLine) {
+      const old = gutter.querySelector(".tracer-editor__ln--active");
+      if (old) old.classList.remove("tracer-editor__ln--active");
+      const now = next ? gutter.children[next - 1] : null;
+      if (now) now.classList.add("tracer-editor__ln--active");
+      caretLine = next;
+    }
+    placeActiveLine();
+  }
+
+  ["keyup", "click", "focus", "blur", "select"].forEach(function (ev) {
+    textarea.addEventListener(ev, updateCaretLine);
+  });
+
+  function updateHighlight() {
+    if (!highlight || !window.KodoHighlight) return;
+    // a trailing newline needs a character after it or the <pre> drops the last line
+    highlight.innerHTML = window.KodoHighlight.toHtml(textarea.value) + "\n ";
+    syncScroll();
+  }
+
+  if (highlight && window.KodoHighlight) textarea.classList.add("tracer-editor__textarea--highlighted");
 
   const TAB = "    "; // 4 spaces
   const PAIRS = { "(": ")", "[": "]", "{": "}", '"': '"', "'": "'" };
@@ -258,10 +373,14 @@
 
   function updateGutter() {
     const lineCount = (textarea.value.match(/\n/g) || []).length + 1;
-    let out = "";
-    for (let i = 1; i <= lineCount; i++) out += i + "\n";
-    gutter.textContent = out.trim();
-    gutter.scrollTop = textarea.scrollTop;
+    if (gutter.children.length !== lineCount) {
+      let out = "";
+      for (let i = 1; i <= lineCount; i++) out += "<span>" + i + "</span>";
+      gutter.innerHTML = out;
+      caretLine = 0; // the spans were rebuilt, so re-mark the active one
+    }
+    updateHighlight();
+    updateCaretLine();
   }
 
   // Delete [from, to). Uses the browser's edit command first so Ctrl+Z
@@ -279,7 +398,7 @@
   }
 
   textarea.addEventListener("input", updateGutter);
-  textarea.addEventListener("scroll", () => { gutter.scrollTop = textarea.scrollTop; });
+  textarea.addEventListener("scroll", syncScroll);
   updateGutter();
 
   textarea.addEventListener("keydown", function (e) {
@@ -404,6 +523,13 @@
    The editor and Run button stay disabled until a structure is picked.
    Picking one loads its starter template. Each structure keeps its own
    draft, so switching away and back doesn't lose what was typed.
+
+   Reset to template (icon in the code box bar):
+   - disabled while the code still matches the template, so there is
+     nothing to lose by accident
+   - otherwise restores the template at once and offers Undo for 10s,
+     which brings back exactly what was there before
+   - keeps the picked structure and themes, and never runs the code
    ------------------------------------------------------------------------- */
 (function () {
   const starters = JSON.parse(document.getElementById("starter-data").textContent);
@@ -412,16 +538,41 @@
   const runButton = document.getElementById("run-trace");
   const runHint = document.getElementById("run-hint");
   const resetButton = document.getElementById("reset-template");
+  const fileLabel = document.getElementById("codebox-file");
+  const notice = document.getElementById("reset-notice");
+  const noticeText = document.getElementById("reset-notice-text");
+  const undoButton = document.getElementById("reset-undo");
   const driverBox = document.getElementById("driver-preview");
   const driverCode = document.getElementById("driver-code");
   if (!textarea || !radios.length) return;
 
+  const UNDO_MS = 10000;
   const drafts = {};
   let current = "";
-  let resetTimer = null;
+  let undo = null;        // { key, code } kept while Undo is offered
+  let undoTimer = null;
 
   function refreshGutter() {
     textarea.dispatchEvent(new Event("input"));
+  }
+
+  function isEdited() {
+    return Boolean(current) && textarea.value !== starters[current].code;
+  }
+
+  // file name + "edited" marker, and whether reset has anything to do
+  function refreshState() {
+    if (!current) return;
+    const edited = isEdited();
+    fileLabel.textContent = current + ".py" + (edited ? " \u00b7 edited" : " \u00b7 starter template");
+    fileLabel.classList.toggle("codebox-bar__file--edited", edited);
+    resetButton.disabled = !edited;
+  }
+
+  function hideNotice() {
+    clearTimeout(undoTimer);
+    undo = null;
+    notice.hidden = true;
   }
 
   function enable(key) {
@@ -429,45 +580,48 @@
     textarea.disabled = false;
     runButton.disabled = false;
     runHint.hidden = true;
-    resetButton.hidden = false;
-    driverCode.textContent = starters[key].driver;
+    if (window.KodoHighlight) driverCode.innerHTML = window.KodoHighlight.toHtml(starters[key].driver);
+    else driverCode.textContent = starters[key].driver;
     driverBox.hidden = false;
+    refreshState();
   }
 
   function pick(key) {
     if (!starters[key] || key === current) return;
     if (current) drafts[current] = textarea.value;
+    hideNotice();
     textarea.value = drafts[key] !== undefined ? drafts[key] : starters[key].code;
     enable(key);
-    disarmReset();
     refreshGutter();
     textarea.scrollTop = 0;
     textarea.focus();
     textarea.setSelectionRange(0, 0);
   }
 
-  // "Reset to template" needs a second click within 3s, so one stray click
-  // can't wipe the student's work.
-  function disarmReset() {
-    clearTimeout(resetTimer);
-    resetButton.classList.remove("tracer-editor__reset--armed");
-    resetButton.textContent = "Reset to template";
-  }
-
   resetButton.addEventListener("click", function () {
-    if (!current) return;
-    if (!resetButton.classList.contains("tracer-editor__reset--armed")) {
-      resetButton.classList.add("tracer-editor__reset--armed");
-      resetButton.textContent = "Click again to reset";
-      resetTimer = setTimeout(disarmReset, 3000);
-      return;
-    }
-    disarmReset();
+    if (!isEdited()) return;
+    undo = { key: current, code: textarea.value };
     textarea.value = starters[current].code;
     delete drafts[current];
     refreshGutter();
+    textarea.scrollTop = 0;
+
+    noticeText.textContent = "template restored";
+    notice.hidden = false;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(hideNotice, UNDO_MS);
+    undoButton.focus();
+  });
+
+  undoButton.addEventListener("click", function () {
+    if (!undo || undo.key !== current) { hideNotice(); return; }
+    textarea.value = undo.code;
+    hideNotice();
+    refreshGutter();
     textarea.focus();
   });
+
+  textarea.addEventListener("input", refreshState);
 
   radios.forEach(function (radio) {
     radio.addEventListener("change", function () {
@@ -484,6 +638,113 @@
     refreshGutter();
   }
 })();
+
+/* ---------- Codebox theme menu -------------------------------------------
+   Changes only the code editor's colors (data-code-theme on <html>); the
+   general theme is untouched. "Use matching theme" goes back to following
+   the general theme's pair. The pick applies at once and is saved to the
+   profile in the background; if saving fails, the old theme comes back.
+   ------------------------------------------------------------------------- */
+(function () {
+  const box = document.getElementById("codebox-theme");
+  if (!box) return;
+  const trigger = document.getElementById("codebox-theme-trigger");
+  const menu = document.getElementById("codebox-theme-menu");
+  const currentLabel = document.getElementById("codebox-theme-current");
+  const options = Array.from(menu.querySelectorAll(".codebox-theme__option"));
+  const notice = document.getElementById("reset-notice");
+  const noticeText = document.getElementById("reset-notice-text");
+  const undoButton = document.getElementById("reset-undo");
+  const root = document.documentElement;
+  const csrf = document.querySelector("input[name=csrfmiddlewaretoken]").value;
+  let choice = box.dataset.choice;   // "" = matching
+
+  function labelFor(option) {
+    return option.dataset.value
+      ? option.querySelector(".codebox-theme__label").textContent.trim()
+      : "matching \u00b7 " + box.dataset.matchingLabel;
+  }
+
+  function show(value) {
+    const option = options.find(o => o.dataset.value === value) || options[0];
+    root.setAttribute("data-code-theme", option.dataset.active);
+    options.forEach(o => o.setAttribute("aria-selected", String(o === option)));
+    currentLabel.textContent = labelFor(option);
+    trigger.setAttribute("aria-label", "Editor theme: " + labelFor(option));
+  }
+
+  function isOpen() { return !menu.hidden; }
+
+  function open() {
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    const selected = options.find(o => o.getAttribute("aria-selected") === "true") || options[0];
+    selected.focus();
+    selected.scrollIntoView({ block: "nearest" });
+  }
+
+  function close(returnFocus) {
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    if (returnFocus) trigger.focus();
+  }
+
+  function flash(text) {
+    noticeText.textContent = text;
+    undoButton.hidden = true;
+    notice.hidden = false;
+    setTimeout(function () { notice.hidden = true; undoButton.hidden = false; }, 4000);
+  }
+
+  function choose(option) {
+    const previous = choice;
+    choice = option.dataset.value;
+    show(choice);
+    close(true);
+    if (choice === previous) return;
+    const body = new URLSearchParams({ code_theme: choice });
+    fetch(box.dataset.url, {
+      method: "POST",
+      headers: { "X-CSRFToken": csrf, "Content-Type": "application/x-www-form-urlencoded" },
+      body: body,
+      credentials: "same-origin",
+    }).then(function (r) {
+      if (!r.ok) throw new Error("save failed");
+    }).catch(function () {
+      choice = previous;
+      show(previous);
+      flash("couldn't save the theme, try again");
+    });
+  }
+
+  trigger.addEventListener("click", function (e) {
+    e.stopPropagation();
+    isOpen() ? close(false) : open();
+  });
+
+  trigger.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); open(); }
+  });
+
+  options.forEach(function (option, i) {
+    option.addEventListener("click", function () { choose(option); });
+    option.addEventListener("keydown", function (e) {
+      let next = null;
+      if (e.key === "ArrowDown") next = options[Math.min(options.length - 1, i + 1)];
+      else if (e.key === "ArrowUp") next = options[Math.max(0, i - 1)];
+      else if (e.key === "Home") next = options[0];
+      else if (e.key === "End") next = options[options.length - 1];
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(option); return; }
+      else if (e.key === "Escape") { e.preventDefault(); close(true); return; }
+      else if (e.key === "Tab") { close(false); return; }
+      if (next) { e.preventDefault(); next.focus(); }
+    });
+  });
+
+  document.addEventListener("click", function (e) {
+    if (isOpen() && !box.contains(e.target)) close(false);
+  });
+})();
 </script>
 
-{% endblock %}
+{% endblock %}

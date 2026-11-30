@@ -1,8 +1,12 @@
 # apps/tracer/views.py
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.decorators.http import require_POST
+
+from apps.profile import themes
+from apps.profile.models import Profile
 
 from .models import Code, TraceSession, TraceStep, DATA_STRUCTURE_CHOICES, COMPLEXITY_CHOICES
 from .complexity import analyze_complexity, estimate_complexity
@@ -10,13 +14,22 @@ from .engine import run_traced_code, uncalled_hint
 from .starters import STARTERS, driver_for, driver_problem, editor_starters
 
 
-def _editor_context(data_structure="", code=""):
+def _editor_context(request, data_structure="", code=""):
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    matching = themes.paired_code_theme(profile.theme)
     return {
         "data_structure_choices": DATA_STRUCTURE_CHOICES,
         "complexity_choices": COMPLEXITY_CHOICES,
         "starters": editor_starters(),
         "selected_structure": data_structure,
         "code": code,
+        # codebox theme menu
+        "code_theme_groups": themes.code_theme_groups(),
+        "code_theme_choice": "" if profile.follows_matching_code_theme else profile.code_theme,
+        "code_theme_active": profile.active_code_theme,
+        "code_theme_active_label": themes.CODE_LABELS[profile.active_code_theme],
+        "code_theme_matching": matching,
+        "code_theme_matching_label": themes.CODE_LABELS[matching],
     }
 
 
@@ -31,11 +44,11 @@ def editor(request):
 
         if data_structure not in STARTERS:
             messages.error(request, "Pick a data structure first.")
-            return render(request, "tracer/editor.html", _editor_context("", source_code))
+            return render(request, "tracer/editor.html", _editor_context(request, "", source_code))
 
         if not source_code.strip():
             messages.error(request, "Write some code first.")
-            return render(request, "tracer/editor.html", _editor_context(data_structure))
+            return render(request, "tracer/editor.html", _editor_context(request, data_structure))
 
         code_obj = Code.objects.create(
             user=request.user,
@@ -83,7 +96,7 @@ def editor(request):
 
         return redirect("tracer_session_detail", session_id=session.id)
 
-    return render(request, "tracer/editor.html", _editor_context())
+    return render(request, "tracer/editor.html", _editor_context(request))
 
 
 @login_required
@@ -159,4 +172,23 @@ def history(request):
         .select_related("code")
         .order_by("-traced_at")
     )
-    return render(request, "tracer/history.html", {"sessions": sessions})
+    return render(request, "tracer/history.html", {"sessions": sessions})
+
+@login_required
+@require_POST
+def set_code_theme(request):
+    """Save the codebox theme picked in the Tracer. A blank value means
+    "matching": the editor follows the general theme's pair again."""
+    key = request.POST.get("code_theme", "")
+    if key and key not in themes.CODE_KEYS:
+        return JsonResponse({"error": "Unknown codebox theme."}, status=400)
+    profile, _ = Profile.objects.get_or_create(user=request.user)
+    profile.code_theme = key
+    profile.save(update_fields=["code_theme"])
+    active = profile.active_code_theme
+    return JsonResponse({
+        "code_theme": key,
+        "matching": not key,
+        "active": active,
+        "label": themes.CODE_LABELS[active],
+    })

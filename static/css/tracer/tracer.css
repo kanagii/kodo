@@ -115,7 +115,7 @@
 }
 
 .visualizer__code {
-  background: var(--bg);
+  background: var(--cb-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 10px 0;
@@ -130,20 +130,22 @@
   padding: 0 14px 0 46px;
   position: relative;
   white-space: pre;
-  color: var(--text-dim);
+  color: var(--cb-text);
 }
 
 .visualizer__line .ln {
   position: absolute;
   left: 14px;
-  color: var(--text-faint);
+  color: var(--cb-gutter);
 }
 
 .visualizer__line--active {
-  background: var(--accent-soft);
-  border-left: 2px solid var(--accent);
-  color: var(--text);
+  background: var(--cb-line);
+  border-left: 2px solid var(--cb-gutter-active);
+  color: var(--cb-text);
 }
+
+.visualizer__line--active .ln { color: var(--cb-gutter-active); }
 
 .visualizer__panels {
   display: flex;
@@ -253,9 +255,7 @@
 
 .tracer-editor__code-wrap {
   position: relative;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  background: var(--cb-bg);
   overflow: hidden;
 }
 
@@ -270,13 +270,28 @@
   font-family: var(--font-mono);
   font-size: 13.5px;
   line-height: 1.6;
-  color: var(--text-faint);
-  background: var(--bg);
+  color: var(--cb-gutter);
+  background: var(--cb-bg);
   overflow: hidden;
   user-select: none;
   white-space: pre;
   pointer-events: none;
 }
+
+.tracer-editor__gutter span { display: block; }
+
+.tracer-editor__gutter .tracer-editor__ln--active { color: var(--cb-gutter-active); }
+
+/* band behind the line the caret is on */
+.tracer-editor__active-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: var(--cb-line);
+  pointer-events: none;
+}
+
+.tracer-editor__active-line[hidden] { display: none; }
 
 .tracer-editor__textarea {
   width: 100%;
@@ -295,8 +310,76 @@
 }
 
 .tracer-editor__textarea::placeholder {
-  color: var(--text-faint);
+  color: var(--cb-gutter);
 }
+
+/* --- syntax highlighting overlay ------------------------------------------
+   The <pre> behind the textarea must match its font, size, line height,
+   padding and wrapping exactly, or the colors drift off the caret.
+   -------------------------------------------------------------------------- */
+
+.tracer-editor__textarea,
+.tracer-editor__highlight {
+  tab-size: 4;
+  -moz-tab-size: 4;
+  letter-spacing: normal;
+  word-spacing: normal;
+}
+
+.tracer-editor__textarea {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+
+/* line numbers stay on top so sideways-scrolled code slides under them */
+.tracer-editor__gutter { z-index: 2; }
+
+.tracer-editor__highlight {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 14px 14px 14px 50px;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--cb-text);
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.tracer-editor__textarea--highlighted {
+  color: transparent;
+  caret-color: var(--cb-caret);
+}
+
+.tracer-editor__textarea--highlighted::selection {
+  color: transparent;
+  background: var(--cb-selection);
+}
+
+/* --- syntax token colors (static/js/shared/highlight.js) ------------------ */
+
+.tok--keyword   { color: var(--syn-keyword); }
+.tok--variable  { color: var(--cb-text); }
+.tok--function  { color: var(--syn-function); }
+.tok--class     { color: var(--syn-class); }
+.tok--builtin   { color: var(--syn-builtin); }
+.tok--string    { color: var(--syn-string); }
+.tok--number    { color: var(--syn-number); }
+.tok--bool      { color: var(--syn-bool); font-weight: 600; }
+.tok--none      { color: var(--syn-none); font-weight: 600; }
+.tok--comment   { color: var(--syn-comment); font-style: italic; }
+.tok--operator  { color: var(--syn-operator); }
+.tok--punct     { color: var(--syn-punct); }
+.tok--self      { color: var(--syn-self); font-style: italic; }
+.tok--param     { color: var(--syn-param); }
+.tok--property  { color: var(--syn-property); }
+.tok--decorator { color: var(--syn-decorator); }
+
+/* the line the trace is on keeps its colors; the background marks it */
+.visualizer__line--highlighted { color: var(--cb-text); }
 
 .tracer-editor__sidebar {
   display: flex;
@@ -1182,17 +1265,8 @@
   cursor: not-allowed;
 }
 
-.tracer-editor__code-wrap:has(.tracer-editor__textarea:disabled) {
+.codebox:has(.tracer-editor__textarea:disabled) .tracer-editor__code-wrap {
   opacity: 0.6;
-}
-
-.tracer-editor__reset[hidden] {
-  display: none; /* .btn sets display, which would override [hidden] */
-}
-
-.tracer-editor__reset--armed {
-  border-color: var(--accent);
-  color: var(--accent);
 }
 
 .tracer-editor__run-hint {
@@ -1222,11 +1296,13 @@
 }
 
 .trace-driver__code {
-  margin: 0;
-  padding: 0 14px 10px;
+  margin: 0 14px 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--cb-bg);
   font-size: 13px;
   line-height: 1.6;
-  color: var(--text);
+  color: var(--cb-text);
   white-space: pre;
   overflow-x: auto;
 }
@@ -1236,4 +1312,306 @@
   padding: 0 14px 12px;
   font-size: 12px;
   color: var(--text-faint);
+}
+/* ==========================================================================
+   Copy code button (trace page)
+   ========================================================================== */
+
+.trace-summary__title-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.copy-code { min-width: 124px; }
+
+.copy-code .icon { width: 15px; height: 15px; }
+
+.copy-code__icon { display: inline-flex; }
+.copy-code__icon--ok,
+.copy-code__icon--fail { display: none; }
+
+.copy-code--ok { border-color: var(--edge); color: var(--edge); }
+.copy-code--ok .copy-code__icon--idle { display: none; }
+.copy-code--ok .copy-code__icon--ok { display: inline-flex; }
+
+.copy-code--fail { border-color: var(--danger); color: var(--danger); }
+.copy-code--fail .copy-code__icon--idle { display: none; }
+.copy-code--fail .copy-code__icon--fail { display: inline-flex; }
+
+.copy-code__fallback {
+  margin-top: 16px;
+}
+
+.copy-code__fallback[hidden] { display: none; }
+
+.copy-code__fallback-note {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-bottom: 8px;
+}
+
+.copy-code__fallback-text {
+  width: 100%;
+  background: var(--cb-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--cb-text);
+  white-space: pre;
+  tab-size: 4;
+  resize: vertical;
+}
+
+
+/* ==========================================================================
+   Code box: editor + its toolbar (file name, theme menu, reset)
+   The bar uses the codebox theme's own colors so it reads as part of the
+   editor; the dropdown menu uses the general theme like other popovers.
+   ========================================================================== */
+
+.codebox {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--cb-bg);
+}
+
+.codebox > .tracer-editor__code-wrap {
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.codebox-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 6px 4px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--cb-gutter) 45%, transparent);
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: var(--cb-bg);
+  color: var(--cb-text);
+}
+
+.codebox-bar__file {
+  min-width: 0;
+  flex: 0 1 auto;
+  font-size: 12px;
+  color: var(--cb-gutter-active);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codebox-bar__file--edited { color: var(--cb-text); }
+
+.codebox-bar__notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--cb-text);
+  white-space: nowrap;
+}
+
+.codebox-bar__notice[hidden] { display: none; }
+
+.codebox-bar__undo {
+  font: inherit;
+  padding: 2px 8px;
+  border: 1px solid var(--cb-gutter-active);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--cb-gutter-active);
+  cursor: pointer;
+}
+
+.codebox-bar__undo[hidden] { display: none; }
+
+.codebox-bar__undo:hover { background: var(--cb-line); }
+
+.codebox-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.codebox-bar__btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--cb-text);
+  opacity: 0.8;
+  cursor: pointer;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.codebox-bar__btn .icon { width: 15px; height: 15px; }
+
+.codebox-bar__btn:hover:not(:disabled) {
+  opacity: 1;
+  background: var(--cb-line);
+}
+
+.codebox-bar__btn:focus-visible {
+  opacity: 1;
+  outline: 2px solid var(--cb-gutter-active);
+  outline-offset: 1px;
+}
+
+.codebox-bar__btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.codebox-bar__btn--icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* tooltip for icon-only buttons (shown on hover and keyboard focus) */
+.codebox-bar__btn[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 5px 9px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  z-index: 30;
+}
+
+.codebox-bar__btn[data-tooltip]:hover::after,
+.codebox-bar__btn[data-tooltip]:focus-visible::after {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* a disabled reset still explains why it does nothing */
+.codebox-bar__btn[data-tooltip]:disabled:hover::after {
+  content: "Already the starter template";
+}
+
+/* --- codebox theme menu --------------------------------------------------- */
+
+.codebox-theme { position: relative; }
+
+.codebox-theme__current {
+  font-size: 12px;
+  max-width: 190px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.codebox-theme__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  width: 260px;
+  max-height: 360px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+}
+
+.codebox-theme__menu[hidden] { display: none; }
+
+.codebox-theme__group {
+  padding: 10px 8px 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+  text-transform: lowercase;
+}
+
+.codebox-theme__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  color: var(--text);
+  cursor: pointer;
+  outline: none;
+}
+
+.codebox-theme__option:hover,
+.codebox-theme__option:focus { background: var(--surface-2); }
+
+.codebox-theme__option:focus-visible { box-shadow: inset 0 0 0 1px var(--accent); }
+
+.codebox-theme__option[aria-selected="true"] { color: var(--accent); }
+
+.codebox-theme__option[aria-selected="true"]::after {
+  content: "\2713";
+  margin-left: auto;
+  font-size: 12px;
+}
+
+.codebox-theme__option--matching {
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+  padding-bottom: 9px;
+  margin-bottom: 2px;
+}
+
+.codebox-theme__label { display: flex; flex-direction: column; }
+
+.codebox-theme__hint {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+/* each swatch is drawn by its own theme's variables */
+.codebox-theme__swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  padding: 4px 5px;
+  border-radius: 4px;
+  background: var(--cb-bg);
+  border: 1px solid var(--border);
+}
+
+.codebox-theme__swatch i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.codebox-theme__swatch i:nth-child(1) { background: var(--syn-keyword); }
+.codebox-theme__swatch i:nth-child(2) { background: var(--syn-function); }
+.codebox-theme__swatch i:nth-child(3) { background: var(--syn-string); }
+
+@media (max-width: 640px) {
+  .codebox-bar { flex-wrap: wrap; }
+  .codebox-theme__current { max-width: 120px; }
+  .codebox-theme__menu { width: min(260px, calc(100vw - 48px)); }
 }

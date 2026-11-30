@@ -2,7 +2,9 @@
 {% extends "shared/base.html" %}
 {% load static %}
 {% block title %}Trace result — Kodo{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/tracer/tracer.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/shared/codebox-themes.css' %}">
+<link rel="stylesheet" href="{% static 'css/tracer/tracer.css' %}">
+<script src="{% static 'js/shared/highlight.js' %}"></script>{% endblock %}
 {% block content %}
 
 <section class="profile">
@@ -14,11 +16,24 @@
           <h1>{{ session.code.title }}</h1>
           <div class="profile__meta mono">traced {{ session.traced_at|date:"N j, Y H:i" }}</div>
         </div>
-        {% if session.error_message %}
-          <span class="status-pill status-pill--error">⚠ error</span>
-        {% else %}
-          <span class="status-pill status-pill--ok">✓ ran cleanly</span>
-        {% endif %}
+        <div class="trace-summary__title-actions">
+          <button type="button" id="copy-code" class="btn btn--ghost btn--sm copy-code" aria-describedby="copy-code-status">
+            <span class="copy-code__icon copy-code__icon--idle">{% include "shared/icon.html" with name="copy" %}</span>
+            <span class="copy-code__icon copy-code__icon--ok">{% include "shared/icon.html" with name="check" %}</span>
+            <span class="copy-code__icon copy-code__icon--fail">{% include "shared/icon.html" with name="x" %}</span>
+            <span class="copy-code__label">Copy code</span>
+          </button>
+          {% if session.error_message %}
+            <span class="status-pill status-pill--error">⚠ error</span>
+          {% else %}
+            <span class="status-pill status-pill--ok">✓ ran cleanly</span>
+          {% endif %}
+        </div>
+      </div>
+      <span id="copy-code-status" class="sr-only" aria-live="polite"></span>
+      <div class="copy-code__fallback" id="copy-code-fallback" hidden>
+        <p class="copy-code__fallback-note mono">Your browser blocked copying. The code is selected below, so press Ctrl+C (⌘C on a Mac).</p>
+        <textarea class="copy-code__fallback-text mono" id="copy-code-fallback-text" readonly spellcheck="false" rows="8"></textarea>
       </div>
 
       {% if session.error_message %}
@@ -35,7 +50,7 @@
       {% if driver %}
         <details class="trace-driver">
           <summary class="trace-driver__summary mono">Kodo ran this for you after your code</summary>
-          <pre class="trace-driver__code mono">{{ driver }}</pre>
+          <pre class="trace-driver__code code-syntax mono">{{ driver }}</pre>
           <p class="trace-driver__note">These lines aren't traced. The steps below are your code running as Kodo called it.</p>
         </details>
       {% endif %}
@@ -175,7 +190,87 @@
   </div>
 </section>
 
+{{ session.code.source_code|json_script:"source-code-data" }}
 {{ steps_data|json_script:"viz-steps-data" }}
+
+<script>
+/* ---------- Copy code + syntax highlighting -------------------------------
+   Copies the exact source that was saved (from the JSON above, not the
+   page text), so indentation and line breaks come through unchanged.
+   ------------------------------------------------------------------------- */
+(function () {
+  const source = JSON.parse(document.getElementById("source-code-data").textContent);
+
+  // colour the code lines and the driver box
+  if (window.KodoHighlight) {
+    const lineEls = document.querySelectorAll("#viz-code .visualizer__line-text");
+    const lines = window.KodoHighlight.toLines(source);
+    // only when both sides agree on the line count, so nothing shifts
+    if (lineEls.length && lines.length >= lineEls.length) {
+      lineEls.forEach(function (el, i) { el.innerHTML = lines[i]; });
+      document.querySelectorAll("#viz-code .visualizer__line").forEach(function (el) {
+        el.classList.add("visualizer__line--highlighted");
+      });
+    }
+    document.querySelectorAll(".trace-driver__code.code-syntax").forEach(function (el) {
+      el.innerHTML = window.KodoHighlight.toHtml(el.textContent);
+    });
+  }
+
+  const button = document.getElementById("copy-code");
+  const label = button.querySelector(".copy-code__label");
+  const status = document.getElementById("copy-code-status");
+  const fallback = document.getElementById("copy-code-fallback");
+  const fallbackText = document.getElementById("copy-code-fallback-text");
+  let resetTimer = null;
+
+  function show(state, text) {
+    clearTimeout(resetTimer);
+    button.classList.remove("copy-code--ok", "copy-code--fail");
+    if (state) button.classList.add("copy-code--" + state);
+    label.textContent = text;
+    status.textContent = state === "ok" ? "Code copied to clipboard." : state === "fail" ? "Couldn't copy the code." : "";
+    if (state) resetTimer = setTimeout(function () { show(null, "Copy code"); }, 2000);
+  }
+
+  // Older browsers, or pages not served over https/localhost, have no
+  // navigator.clipboard; execCommand("copy") still works in most of them.
+  function legacyCopy(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.top = "-1000px";
+    document.body.appendChild(area);
+    area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    document.body.removeChild(area);
+    return ok;
+  }
+
+  function showFallback() {
+    fallbackText.value = source;
+    fallback.hidden = false;
+    fallbackText.focus();
+    fallbackText.select();
+  }
+
+  button.addEventListener("click", function () {
+    const done = function () { fallback.hidden = true; show("ok", "Copied"); };
+    const failed = function () {
+      if (legacyCopy(source)) { done(); return; }
+      show("fail", "Couldn't copy");
+      showFallback();
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(source).then(done, failed);
+    } else {
+      failed();
+    }
+  });
+})();
+</script>
 
 <script>
 (function () {
