@@ -3,6 +3,7 @@
   The public profile card, shared by /profile/ (your own) and /u/<name>/.
   Context: card_user, card_profile, favorite_label, stats, is_owner,
   and mode = "personal" or "public" (only changes the action button).
+  On someone else's card, connection_state adds the connect button.
   Public fields only: never email, settings or trace contents.
 {% endcomment %}
 <article class="profile-card" aria-labelledby="profile-card-name">
@@ -26,6 +27,10 @@
         {% else %}
           <a class="btn btn--ghost btn--sm" href="{% url 'public_profile' card_user.username %}">View public page</a>
         {% endif %}
+      </div>
+    {% elif connection_state %}
+      <div class="profile-card__actions">
+        {% include "connections/_action.html" with person=card_user state=connection_state %}
       </div>
     {% endif %}
   </header>
