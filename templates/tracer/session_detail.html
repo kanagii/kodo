@@ -4,7 +4,8 @@
 {% block title %}Trace result — Kodo{% endblock %}
 {% block extra_css %}<link rel="stylesheet" href="{% static 'css/shared/codebox-themes.css' %}">
 <link rel="stylesheet" href="{% static 'css/tracer/tracer.css' %}">
-<script src="{% static 'js/shared/highlight.js' %}"></script>{% endblock %}
+<script src="{% static 'js/shared/highlight.js' %}"></script>
+<script src="{% static 'js/shared/motion.js' %}"></script>{% endblock %}
 {% block content %}
 
 <section class="profile">
@@ -121,21 +122,34 @@
       <div class="visualizer__head">
         <h3 class="mono">visualize the trace</h3>
         <div class="visualizer__controls">
+          <button type="button" id="viz-restart" class="btn btn--ghost btn--sm" title="Back to step 1">⏮ Restart</button>
           <button type="button" id="viz-prev" class="btn btn--ghost btn--sm">◀ Prev</button>
           <button type="button" id="viz-play" class="btn btn--primary btn--sm">▶ Play</button>
           <button type="button" id="viz-next" class="btn btn--ghost btn--sm">Next ▶</button>
-          <select id="viz-speed" class="visualizer__speed mono">
-            <option value="1400">0.5×</option>
-            <option value="700" selected>1×</option>
-            <option value="350">2×</option>
+          <select id="viz-speed" class="visualizer__speed mono" aria-label="Playback speed" title="Playback speed">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="0.75">0.75×</option>
+            <option value="1" selected>1×</option>
+            <option value="1.25">1.25×</option>
+            <option value="1.5">1.5×</option>
+            <option value="2">2×</option>
+            <option value="2.5">2.5×</option>
+            <option value="3">3×</option>
           </select>
+          <label class="visualizer__motion mono" title="Slide, fade and flash what changed between steps">
+            <input type="checkbox" id="viz-motion" class="visualizer__motion-input" checked> animate
+          </label>
           <span id="viz-progress" class="mono visualizer__progress">step 1 of {{ steps|length }}</span>
+          <button type="button" id="viz-layout-reset" class="visualizer__layout-reset" aria-label="Reset layout" data-tooltip="Reset layout" disabled>
+            {% include "shared/icon.html" with name="rotate-ccw" %}
+          </button>
         </div>
       </div>
 
       <div id="viz-now" class="visualizer__now mono"></div>
 
-      <div class="visualizer__grid">
+      <div class="visualizer__grid" id="viz-grid">
         <div class="visualizer__code" id="viz-code">
           {% spaceless %}
           {% for line in source_lines %}
@@ -144,7 +158,11 @@
           {% endspaceless %}
         </div>
 
-        <div class="visualizer__panels">
+        <div class="visualizer__divider" id="viz-divider" role="separator" tabindex="0"
+             aria-orientation="vertical" aria-controls="viz-code" aria-label="Resize code and visualization"
+             title="Drag to resize · double-click to reset"><span class="visualizer__divider-grip"></span></div>
+
+        <div class="visualizer__panels" id="viz-panels">
           <div class="viz-tabs" role="tablist">
             <button type="button" id="viz-tab-live" class="viz-tab viz-tab--active" role="tab">Live view</button>
             <button type="button" id="viz-tab-returns" class="viz-tab" role="tab">Returns (0)</button>
@@ -284,7 +302,8 @@
   let index = 0;
   let playing = false;
   let timer = null;
-  let speedMs = 700;
+  const BASE_STEP_MS = 700;   // one step at 1x
+  let speedMs = BASE_STEP_MS;
 
   const codeLines = document.querySelectorAll("#viz-code .visualizer__line");
   const structureRoot = document.getElementById("viz-structure");
@@ -304,12 +323,122 @@
   const prevBtn = document.getElementById("viz-prev");
   const nextBtn = document.getElementById("viz-next");
   const playBtn = document.getElementById("viz-play");
+  const restartBtn = document.getElementById("viz-restart");
   const speedSelect = document.getElementById("viz-speed");
+  const motionToggle = document.getElementById("viz-motion");
+  const motion = window.KodoMotion || null;
+
+  // ---- animation keys ---------------------------------------------------
+  // KodoMotion animates elements that keep the same data-motion-key from one
+  // step to the next. Nodes carry an id from the engine. Plain list items
+  // (arrays, list stacks, queues) don't, so each step's items are matched to
+  // the previous step's: same place and value first, then the same value at
+  // the nearest place (a swap, or everything shifting after a dequeue), then
+  // the same place with a new value (arr[i] = x, which flashes).
+  const seqKeys = steps.map(() => ({}));
+  let keyCounter = 0;
+
+  function itemSig(v) {
+    return v && typeof v === "object" && "__ptr__" in v && v.id ? "id:" + v.id : JSON.stringify(v);
+  }
+
+  function alignKeys(prev, prevKeys, items) {
+    const fresh = () => "k" + (++keyCounter);
+    if (!prev || !prevKeys) return items.map(fresh);
+    const ps = prev.map(itemSig);
+    const cs = items.map(itemSig);
+    const used = ps.map(() => false);
+    const keys = cs.map(() => null);
+    cs.forEach((c, i) => {
+      if (i < ps.length && ps[i] === c) { keys[i] = prevKeys[i]; used[i] = true; }
+    });
+    cs.forEach((c, i) => {
+      if (keys[i]) return;
+      let best = -1;
+      ps.forEach((p, j) => {
+        if (used[j] || p !== c) return;
+        // nearest wins; on a tie the later one (items shift towards the front)
+        if (best < 0 || Math.abs(j - i) <= Math.abs(best - i)) best = j;
+      });
+      if (best >= 0) { keys[i] = prevKeys[best]; used[best] = true; }
+    });
+    cs.forEach((c, i) => {
+      if (keys[i]) return;
+      if (i < ps.length && !used[i]) { keys[i] = prevKeys[i]; used[i] = true; }
+      else keys[i] = fresh();
+    });
+    return keys;
+  }
+
+  steps.forEach((s, i) => {
+    const prevStructure = i > 0 ? steps[i - 1].structure || {} : {};
+    Object.entries(s.structure || {}).forEach(([label, value]) => {
+      if (!Array.isArray(value)) return;
+      const prev = Array.isArray(prevStructure[label]) ? prevStructure[label] : null;
+      seqKeys[i][label] = alignKeys(prev, prev ? seqKeys[i - 1][label] : null, value);
+    });
+  });
+
+  // key + value attributes for the i-th item of the list being drawn
+  function seqMotion(node, i, value) {
+    const keys = seqKeys[index][currentLabel] || [];
+    node.dataset.motionKey = "seq|" + currentLabel + "|" + (keys[i] || "i" + i);
+    node.dataset.motionValue = JSON.stringify(value);
+    return node;
+  }
+
+  // nodes are keyed by their engine id alone, so a node that moves from one
+  // drawing to another (from "other nodes" onto the stack) slides across
+  function nodeMotion(node, n) {
+    if (n && n.id) {
+      node.dataset.motionKey = "node|" + n.id;
+      node.dataset.motionValue = JSON.stringify(n.v);
+    }
+    return node;
+  }
+
+  function linkMotion(node, kind, n) {
+    if (n && n.id) node.dataset.motionKey = kind + "|" + n.id;
+    return node;
+  }
+
+  let animating = false;   // true while render() is drawing an animated step
+
+  try {
+    if (localStorage.getItem("kodo-viz-motion") === "off") motionToggle.checked = false;
+  } catch (err) { /* storage blocked: keep the default */ }
+  function applyMotionSetting() {
+    if (motion) motion.setEnabled(motionToggle.checked);
+  }
+  applyMotionSetting();
+  motionToggle.addEventListener("change", () => {
+    applyMotionSetting();
+    try { localStorage.setItem("kodo-viz-motion", motionToggle.checked ? "on" : "off"); } catch (err) { /* ignore */ }
+  });
+
+  // an animation takes a bit over half a step, so it settles before the next one
+  function applySpeed() {
+    if (motion) motion.setDuration(Math.min(380, Math.round(speedMs * 0.55)));
+  }
+  applySpeed();
+
+  const codeBox = document.getElementById("viz-code");
 
   function renderLine(step) {
+    let active = null;
     codeLines.forEach(el => {
-      el.classList.toggle("visualizer__line--active", Number(el.dataset.line) === step.line_number);
+      const on = Number(el.dataset.line) === step.line_number;
+      el.classList.toggle("visualizer__line--active", on);
+      if (on) active = el;
     });
+    // on small screens the code box has its own scroll: keep the active line in it
+    if (active && codeBox.scrollHeight > codeBox.clientHeight) {
+      const top = active.offsetTop;
+      const bottom = top + active.offsetHeight;
+      if (top < codeBox.scrollTop || bottom > codeBox.scrollTop + codeBox.clientHeight) {
+        codeBox.scrollTop = Math.max(0, top - (codeBox.clientHeight - active.offsetHeight) / 2);
+      }
+    }
   }
 
   // Python-style display of a stored value. Nodes arrive as {"__ptr__": value, "cls": name},
@@ -330,14 +459,31 @@
     return String(v);
   }
 
+  // inside a drawn list, a node is shown by its value alone (a BFS queue of
+  // tree nodes reads 50 | 30 | 70, not -> TreeNode(50) | ...)
+  function cellText(v) {
+    return v && typeof v === "object" && "__ptr__" in v ? fmtVar(v.__ptr__) : fmtVar(v);
+  }
+
   function renderNow(step) {
     const lineEl = codeLines[step.line_number - 1];
     const textEl = lineEl ? lineEl.querySelector(".visualizer__line-text") : null;
     const text = textEl ? textEl.textContent.trim() : "";
     let line = "after line " + step.line_number + (text ? ":  " + text : "");
+    const call = step.variables && step.variables.__call__;
+    if (call) line = callText(call) + "  \u00b7  " + line;
     const ret = step.variables && step.variables.__return__;
     if (ret) line += "    \u21A9 " + ret.fn + "() returned " + fmtVar(ret.value);
     nowEl.textContent = line;
+  }
+
+  // "insert(45)" for {"fn": "BST.insert", "args": {"key": 45}}; "BST()" for __init__
+  function callText(call) {
+    const parts = call.fn.split(".");
+    const name = parts.pop();
+    const args = Object.values(call.args || {}).map(fmtVar).join(", ");
+    if (name === "__init__") return (parts.pop() || "object") + "(" + args + ")";
+    return name + "(" + args + ")";
   }
 
   function renderVariables(step) {
@@ -350,7 +496,7 @@
     const prev = index > 0 ? steps[index - 1] : null;
     const prevVars = prev && prev.variables && prev.variables.__frame__ === frame ? prev.variables : null;
 
-    const entries = Object.entries(vars).filter(([key]) => key !== "__frame__" && key !== "__return__");
+    const entries = Object.entries(vars).filter(([key]) => key !== "__frame__" && key !== "__return__" && key !== "__call__");
     if (!entries.length) {
       varsEl.innerHTML = '<p class="profile__hint">No variables in this scope yet.</p>';
       return;
@@ -374,6 +520,7 @@
   // A step can hold several structures (bh.back_stack and bh.forward_stack):
   // each is drawn in its own box, in the order the engine found them.
   function renderStructure(step) {
+    const before = animating && motion ? motion.capture(structureRoot) : null;
     structureRoot.innerHTML = "";
     if (!step.structure) {
       structureRoot.innerHTML = '<p class="profile__hint">No data structure detected at this step.</p>';
@@ -392,10 +539,13 @@
         currentLabel = null;
       }
     });
+    if (before) motion.play(structureRoot, before);
   }
 
   function renderOne(varName, value) {
-    if (value && !Array.isArray(value) && value.kind === "linked_list") {
+    if (value && !Array.isArray(value) && value.kind === "tree") {
+      renderTree(varName, value);
+    } else if (value && !Array.isArray(value) && value.kind === "linked_list") {
       if (value.loose) {
         renderLinkedList(varName, value, "other nodes \u00b7 not in any " + (dataStructure || "structure") + " yet");
         return;
@@ -450,10 +600,10 @@
     if (!prev) return "";
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (items.length === prev.length + 1 && same(items.slice(0, -1), prev)) {
-      return "push " + fmtVar(items[items.length - 1]);
+      return "push " + cellText(items[items.length - 1]);
     }
     if (items.length === prev.length - 1 && same(prev.slice(0, -1), items)) {
-      return "pop \u2192 " + fmtVar(prev[prev.length - 1]);
+      return "pop \u2192 " + cellText(prev[prev.length - 1]);
     }
     return "";
   }
@@ -480,14 +630,14 @@
       stack.appendChild(empty);
     }
     for (let i = items.length - 1; i >= 0; i--) {     // newest on top
-      const row = document.createElement("div");
+      const row = seqMotion(document.createElement("div"), i, items[i]);
       row.className = "stack-row";
       const pos = document.createElement("span");
       pos.className = "stack-row__pos mono";
       pos.textContent = String(i);
       const box = document.createElement("div");
       box.className = "stack-item mono" + (i === items.length - 1 ? " stack-item--top" : "");
-      box.textContent = fmtVar(items[i]);
+      box.textContent = cellText(items[i]);
       row.appendChild(pos);
       row.appendChild(box);
       if (i === items.length - 1) {
@@ -527,12 +677,12 @@
       col.className = "stack stack--linked" + (isMain ? "" : " stack--detached");
       chain.nodes.forEach((node, i) => {
         if (i > 0) {
-          const down = document.createElement("div");
+          const down = linkMotion(document.createElement("div"), "down", chain.nodes[i - 1]);
           down.className = "llv-arrow mono";
           down.textContent = "\u2193";
           col.appendChild(down);
         }
-        const row = document.createElement("div");
+        const row = nodeMotion(document.createElement("div"), node);
         row.className = "llv-row";
         const box = document.createElement("div");
         box.className = "ll-node" + (node.ptrs.length ? " ll-node--active" : "");
@@ -559,11 +709,11 @@
         }
         col.appendChild(row);
       });
-      const down = document.createElement("div");
+      const down = linkMotion(document.createElement("div"), "down", chain.nodes[chain.nodes.length - 1]);
       down.className = "llv-arrow mono";
       down.textContent = "\u2193";
       col.appendChild(down);
-      const end = document.createElement("div");
+      const end = linkMotion(document.createElement("div"), "end", chain.nodes[0]);
       end.className = chain.tail === "none" ? "ll-null mono" : "ll-note mono";
       end.textContent = chain.tail === "shared" ? "points into the stack"
         : chain.tail === "cycle" ? "\u21A9 back to node " + (chain.cycle_to + 1)
@@ -612,16 +762,16 @@
     if (!prev) return "";
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     if (items.length === prev.length + 1 && same(items.slice(0, -1), prev)) {
-      return "enqueue " + fmtVar(items[items.length - 1]);
+      return "enqueue " + cellText(items[items.length - 1]);
     }
     if (items.length === prev.length - 1 && same(prev.slice(1), items)) {
-      return "dequeue \u2192 " + fmtVar(prev[0]);
+      return "dequeue \u2192 " + cellText(prev[0]);
     }
     if (items.length === prev.length + 1 && same(items.slice(1), prev)) {
-      return "add at front " + fmtVar(items[0]);
+      return "add at front " + cellText(items[0]);
     }
     if (items.length === prev.length - 1 && same(prev.slice(0, -1), items)) {
-      return "remove from rear \u2192 " + fmtVar(prev[prev.length - 1]);
+      return "remove from rear \u2192 " + cellText(prev[prev.length - 1]);
     }
     return "";
   }
@@ -640,13 +790,13 @@
       row.appendChild(el("div", "stack-empty mono", "empty"));
     }
     items.forEach((item, i) => {
-      const wrap = el("div", "queue-slot");
+      const wrap = seqMotion(el("div", "queue-slot"), i, item);
       const tags = el("div", "queue-slot__tags");
       if (i === 0) tags.appendChild(queueTag("FRONT"));
       if (i === items.length - 1) tags.appendChild(queueTag("REAR"));
       wrap.appendChild(tags);
       const end = i === 0 ? " queue-cell--front" : (i === items.length - 1 ? " queue-cell--rear" : "");
-      wrap.appendChild(el("div", "queue-cell mono" + end, fmtVar(item)));
+      wrap.appendChild(el("div", "queue-cell mono" + end, cellText(item)));
       wrap.appendChild(el("span", "queue-slot__pos mono", String(i)));
       row.appendChild(wrap);
     });
@@ -674,7 +824,7 @@
     function chainRow(chain, isMain) {
       const row = el("div", "ll-row ll-row--tagged" + (isMain ? "" : " queue--detached"));
       chain.nodes.forEach((node, i) => {
-        const wrap = el("div", "ll-node-wrap");
+        const wrap = nodeMotion(el("div", "ll-node-wrap"), node);
         const tags = el("div", "queue-slot__tags");
         if (isMain && node.ptrs.some(isFront)) tags.appendChild(queueTag("FRONT"));
         if (isMain && node.ptrs.some(isRear)) tags.appendChild(queueTag("REAR"));
@@ -686,14 +836,14 @@
         wrap.appendChild(box);
         wrap.appendChild(el("div", "mono visualizer__pointer-label", node.ptrs.join(", ")));
         row.appendChild(wrap);
-        row.appendChild(el("div", "ll-arrow", "\u2192"));
+        row.appendChild(linkMotion(el("div", "ll-arrow", "\u2192"), "arrow", node));
       });
-      const end = chain.tail === "none"
+      const end = linkMotion(chain.tail === "none"
         ? el("div", "ll-null mono", "None")
         : el("div", "ll-note mono",
             chain.tail === "cycle" ? "\u21A9 back to node " + (chain.cycle_to + 1)
             : chain.tail === "shared" ? "\u21AA points into the queue"
-            : "\u2026 (continues)");
+            : "\u2026 (continues)"), "end", chain.nodes[0]);
       row.appendChild(end);
       return row;
     }
@@ -714,6 +864,256 @@
       structureEl.appendChild(el("div", "ll-nulls mono", ll.null_ptrs.map(n => n + " = None").join("   ")));
     }
     structureEl.appendChild(stackMeta("size " + (mainIdx < 0 ? 0 : ll.chains[mainIdx].nodes.length)));
+  }
+
+  // ---- tree drawing -----------------------------------------------------
+  // A binary tree snapshot: {"root": id, "nodes": {id: {v, l, r, ptrs}},
+  // "loose": [...], "focus": [...], "path": [...], "visit": [...], "null_ptrs": [...]}.
+  // Layout: x is a node's position in inorder (so a BST reads sorted from
+  // left to right, and an insert visibly makes room), y is its depth. Nodes
+  // that aren't attached to the tree (a new node before it's linked in, a
+  // node just deleted) are drawn to the right, past a gap.
+  const TREE_LEVEL = 64;     // px between levels
+  const TREE_NODE = 36;      // node diameter
+  const TREE_PAD = 26;       // room above (root tag) and around
+  const treeLayouts = {};    // label -> {positions: {id: {x, y}}, edges: [...]} last drawn
+
+  function layoutTree(t) {
+    const pos = {};
+    let col = 0;
+    let maxDepth = 0;
+    function place(rootId) {
+      // iterative inorder walk; a node reached twice (a broken link) is placed once
+      const stack = [];
+      let id = rootId;
+      let depth = 0;
+      while (id || stack.length) {
+        while (id && t.nodes[id] && !(id in pos) && !stack.some(e => e.id === id)) {
+          stack.push({ id: id, depth: depth });
+          id = t.nodes[id].l;
+          depth++;
+        }
+        if (!stack.length) break;
+        const top = stack.pop();
+        pos[top.id] = { col: col++, depth: top.depth };
+        maxDepth = Math.max(maxDepth, top.depth);
+        id = t.nodes[top.id].r;
+        depth = top.depth + 1;
+      }
+    }
+    if (t.root) place(t.root);
+    const mainCols = col;
+    let looseStart = null;
+    (t.loose || []).forEach(id => {
+      if (id in pos) return;
+      if (looseStart === null) { if (col) col++; looseStart = col; }
+      place(id);
+    });
+    return { pos: pos, cols: Math.max(col, 1), mainCols: mainCols, looseStart: looseStart, maxDepth: maxDepth };
+  }
+
+  // inorder values of the main tree that break BST order (a value smaller
+  // than the one before it), when the values are all numbers or all strings
+  function bstViolations(t, layout) {
+    const ids = Object.keys(layout.pos)
+      .filter(id => layout.looseStart === null || layout.pos[id].col < layout.looseStart)
+      .sort((a, b) => layout.pos[a].col - layout.pos[b].col);
+    const vals = ids.map(id => t.nodes[id].v);
+    const kind = typeof vals[0];
+    if (!vals.length || (kind !== "number" && kind !== "string") || vals.some(v => typeof v !== kind)) return { plain: false, ids: new Set() };
+    const bad = new Set();
+    for (let i = 1; i < vals.length; i++) {
+      if (vals[i] < vals[i - 1]) { bad.add(ids[i]); bad.add(ids[i - 1]); }
+    }
+    // mostly out of order: a plain binary tree, not a BST with a mistake in it
+    if (bad.size > Math.max(2, vals.length / 3)) return { plain: true, ids: new Set() };
+    return { plain: false, ids: bad };
+  }
+
+  // what the current call is, and what it came to, e.g. "insert(40) -> False"
+  function treeCaption(t) {
+    const step = steps[index];
+    const call = step.variables && step.variables.__call__;
+    if (!call || call.fn.endsWith("__init__")) return "";
+    let text = callText(call);
+    const ret = step.variables.__return__;
+    if (ret && ret.fn === call.fn) {
+      const name = call.fn.split(".").pop().toLowerCase();
+      text += "  →  " + fmtVar(ret.value);
+      if (/insert|add/.test(name) && ret.value === false) text += "  ·  already in the tree, nothing added";
+      else if (/search|find|contains/.test(name) && (ret.value === false || ret.value === null)) text += "  ·  not found";
+      else if (/search|find|contains/.test(name) && ret.value) text += "  ·  found";
+      else if (/delete|remove/.test(name) && treeSizeBefore(call.id) === Object.keys(t.nodes).length - (t.loose || []).length) {
+        text += "  ·  not in the tree, nothing removed";
+      }
+    }
+    return text;
+  }
+
+  // size of the tree just before the call with this id started
+  function treeSizeBefore(callId) {
+    for (let i = index; i > 0; i--) {
+      const call = steps[i - 1].variables && steps[i - 1].variables.__call__;
+      if (call && call.id === callId) continue;
+      const tree = steps[i - 1].structure && Object.values(steps[i - 1].structure).find(v => v && v.kind === "tree");
+      return tree ? Object.keys(tree.nodes).length - (tree.loose || []).length : null;
+    }
+    return null;
+  }
+
+  function renderTree(varName, t) {
+    structureEl.appendChild(el("div", "mono visualizer__structure-label", "tree · " + varName));
+    const caption = treeCaption(t);
+    if (caption) structureEl.appendChild(el("div", "tree-caption mono", caption));
+
+    const count = Object.keys(t.nodes).length;
+    if (!count) {
+      structureEl.appendChild(el("div", "stack-empty mono tree-empty", "empty tree (root is None)"));
+      if (t.null_ptrs && t.null_ptrs.length) {
+        structureEl.appendChild(el("div", "ll-nulls mono", t.null_ptrs.map(n => n + " = None").join("   ")));
+      }
+      treeLayouts[varName] = { positions: {}, edges: [] };
+      return;
+    }
+
+    const layout = layoutTree(t);
+    const avail = Math.max(240, structureRoot.clientWidth - 8);
+    // nodes next to each other in inorder are never on the same level, so the
+    // column width can go below the node size (same-level nodes stay 2 apart)
+    const slot = Math.max(22, Math.min(52, (avail - 2 * TREE_PAD) / layout.cols));
+    const width = Math.max(avail, layout.cols * slot + 2 * TREE_PAD);
+    const height = (layout.maxDepth + 1) * TREE_LEVEL + TREE_PAD;
+    const xy = id => ({
+      x: TREE_PAD + layout.pos[id].col * slot + slot / 2,
+      y: TREE_PAD + layout.pos[id].depth * TREE_LEVEL + TREE_NODE / 2,
+    });
+
+    const scroller = el("div", "tree-scroll");
+    const canvas = el("div", "tree");
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    scroller.appendChild(canvas);
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(svgNS, "svg");
+    svg.setAttribute("class", "tree__edges");
+    svg.setAttribute("width", width);
+    svg.setAttribute("height", height);
+    svg.setAttribute("aria-hidden", "true");
+    canvas.appendChild(svg);
+
+    if (layout.looseStart !== null) {
+      const x = TREE_PAD + (layout.looseStart - 0.5) * slot;
+      const divider = el("div", "tree__loose-divider");
+      divider.style.left = x + "px";
+      canvas.appendChild(divider);
+      const tag = el("div", "tree__loose-tag mono", "not in the tree");
+      tag.style.left = (x + 6) + "px";
+      canvas.appendChild(tag);
+    }
+
+    const path = new Set(t.path || []);
+    const focus = new Set(t.focus || []);
+    const visitOrder = {};
+    (t.visit || []).forEach((id, i) => { if (!(id in visitOrder)) visitOrder[id] = i + 1; });
+    const order = bstViolations(t, layout);
+    const bad = order.ids;
+    const loose = new Set();
+    Object.keys(layout.pos).forEach(id => {
+      if (layout.looseStart !== null && layout.pos[id].col >= layout.looseStart) loose.add(id);
+    });
+
+    // edges first, so the nodes are drawn over their ends
+    const positions = {};
+    Object.keys(layout.pos).forEach(id => { positions[id] = xy(id); });
+    const edges = [];
+    Object.keys(layout.pos).forEach(id => {
+      ["l", "r"].forEach(side => {
+        const child = t.nodes[id][side];
+        if (!child || !(child in positions)) return;
+        const broken = layout.pos[child].depth !== layout.pos[id].depth + 1;  // a link back up
+        edges.push({ key: id + side, from: id, to: child, onPath: path.has(id) && path.has(child), broken: broken });
+      });
+    });
+    const lines = edges.map(e => {
+      const line = document.createElementNS(svgNS, "line");
+      line.setAttribute("class", "tree__edge" + (e.onPath ? " tree__edge--path" : "") + (e.broken ? " tree__edge--broken" : ""));
+      svg.appendChild(line);
+      return line;
+    });
+
+    Object.keys(layout.pos).forEach(id => {
+      const n = t.nodes[id];
+      const p = positions[id];
+      const cls = ["tree-node"];
+      if (focus.has(id)) cls.push("tree-node--focus");
+      else if (id in visitOrder) cls.push("tree-node--visited");
+      else if (path.has(id)) cls.push("tree-node--path");
+      if (loose.has(id)) cls.push("tree-node--loose");
+      if (bad.has(id)) cls.push("tree-node--bad");
+      const node = nodeMotion(el("div", cls.join(" ")), { id: id, v: n.v });
+      node.style.left = (p.x - TREE_NODE / 2) + "px";
+      node.style.top = (p.y - TREE_NODE / 2) + "px";
+      const text = fmtVar(n.v);
+      node.title = text + (n.ptrs.length ? "  ·  " + n.ptrs.join(", ") : "");
+      node.appendChild(el("span", "tree-node__val", text.length > 5 ? text.slice(0, 4) + "…" : text));
+      if (id in visitOrder) node.appendChild(el("span", "tree-node__order mono", String(visitOrder[id])));
+      if (id === t.root) node.appendChild(el("span", "tree-node__root mono", "root"));
+      const names = n.ptrs.filter(name => !(id === t.root && name === n.ptrs[0]));
+      if (names.length) node.appendChild(el("span", "tree-node__ptrs mono", names.join(", ")));
+      canvas.appendChild(node);
+    });
+    structureEl.appendChild(scroller);
+
+    // move the edge lines with the nodes: from where both ends were last
+    // step to where they are now (KodoMotion slides the node boxes on the
+    // same curve and duration)
+    const prev = animating ? treeLayouts[varName] : null;
+    const prevEdges = prev ? new Set(prev.edges) : null;
+    const from = id => (prev && prev.positions[id]) || positions[id];
+    function draw(k) {
+      edges.forEach((e, i) => {
+        const a = from(e.from), b = from(e.to), c = positions[e.from], d = positions[e.to];
+        lines[i].setAttribute("x1", a.x + (c.x - a.x) * k);
+        lines[i].setAttribute("y1", a.y + (c.y - a.y) * k);
+        lines[i].setAttribute("x2", b.x + (d.x - b.x) * k);
+        lines[i].setAttribute("y2", b.y + (d.y - b.y) * k);
+        if (prevEdges && !prevEdges.has(e.key + ">" + e.to)) lines[i].style.opacity = String(k);
+      });
+    }
+    if (prev && motion) motion.tween(draw); else draw(1);
+    treeLayouts[varName] = { positions: positions, edges: edges.map(e => e.key + ">" + e.to) };
+
+    // keep the node the code is looking at in view on a wide tree
+    const target = (t.focus || [])[0] || t.root;
+    if (target && width > scroller.clientWidth) {
+      scroller.scrollLeft = Math.max(0, positions[target].x - scroller.clientWidth / 2);
+    }
+
+    if (t.visit && t.visit.length) {
+      const strip = el("div", "tree-visit mono");
+      strip.appendChild(el("span", "tree-visit__label", "visit order"));
+      t.visit.forEach((id, i) => {
+        if (i) strip.appendChild(el("span", "tree-visit__arrow", "→"));
+        const item = el("span", "tree-visit__item" + (i === t.visit.length - 1 ? " tree-visit__item--last" : ""),
+          fmtVar(t.nodes[id].v));
+        strip.appendChild(seqMotionFixed(item, "visit|" + varName + "|" + i));
+      });
+      structureEl.appendChild(strip);
+    }
+    if (t.null_ptrs && t.null_ptrs.length) {
+      structureEl.appendChild(el("div", "ll-nulls mono", t.null_ptrs.map(n => n + " = None").join("   ")));
+    }
+    if (t.truncated) structureEl.appendChild(el("div", "ll-note mono tree-note", "… only the first 50 nodes are drawn"));
+    if (bad.size) structureEl.appendChild(el("div", "tree-warning mono", "red nodes break BST order (a smaller key sits right of a bigger one)"));
+    else if (order.plain) structureEl.appendChild(el("div", "ll-nulls mono", "keys aren't in BST order: drawn as a plain binary tree"));
+    structureEl.appendChild(el("div", "ll-legend",
+      "orange = a variable points here  ·  teal = on this call's path  ·  numbers = visit order"));
+  }
+
+  function seqMotionFixed(node, key) {
+    node.dataset.motionKey = key;
+    return node;
   }
 
   function renderArray(varName, arr) {
@@ -737,11 +1137,11 @@
     const row = document.createElement("div");
     row.className = "visualizer__array";
     arr.forEach((val, idx) => {
-      const wrap = document.createElement("div");
+      const wrap = seqMotion(document.createElement("div"), idx, val);
       wrap.className = "visualizer__cell-wrap";
       const cell = document.createElement("div");
       cell.className = "visualizer__cell" + (pointers[idx] ? " visualizer__cell--active" : "");
-      cell.textContent = (val !== null && typeof val === "object") ? fmtVar(val) : val;
+      cell.textContent = (val !== null && typeof val === "object") ? cellText(val) : val;
       wrap.appendChild(cell);
       const ptr = document.createElement("div");
       ptr.className = "mono visualizer__pointer-label";
@@ -777,7 +1177,7 @@
       row.className = "ll-row";
 
       chain.nodes.forEach((node, i) => {
-        const wrap = document.createElement("div");
+        const wrap = nodeMotion(document.createElement("div"), node);
         wrap.className = "ll-node-wrap";
 
         const box = document.createElement("div");
@@ -798,11 +1198,11 @@
         wrap.appendChild(ptr);
 
         row.appendChild(wrap);
-        if (i < chain.nodes.length - 1) row.appendChild(arrow());
+        if (i < chain.nodes.length - 1) row.appendChild(linkMotion(arrow(), "arrow", node));
       });
 
-      row.appendChild(arrow());
-      const end = document.createElement("div");
+      row.appendChild(linkMotion(arrow(), "arrow", chain.nodes[chain.nodes.length - 1]));
+      const end = linkMotion(document.createElement("div"), "end", chain.nodes[0]);
       if (chain.tail === "cycle") {
         end.className = "ll-note mono";
         end.textContent = "\u21A9 back to node " + (chain.cycle_to + 1);
@@ -954,50 +1354,195 @@
     consoleEl.scrollTop = consoleEl.scrollHeight;
   }
 
+  // animate only a one-step move (Prev, Next, Play); a jump redraws at once
+  let renderedIndex = null;
+
   function render() {
     const step = steps[index];
+    animating = renderedIndex !== null && Math.abs(index - renderedIndex) === 1;
+    renderedIndex = index;
     renderLine(step);
     renderNow(step);
     renderVariables(step);
     renderStructure(step);
     renderConsole(index);
     renderReturns();
+    animating = false;
     progressEl.textContent = `step ${index + 1} of ${steps.length}`;
     prevBtn.disabled = index === 0;
     nextBtn.disabled = index === steps.length - 1;
     if (index === steps.length - 1) stop();
   }
 
+  // Play is a chain of one-shot timers rather than setInterval, so a speed
+  // change only moves the next tick: nothing restarts and no step is skipped
+  let tickStartedAt = 0;
+
+  function schedule(delay) {
+    tickStartedAt = performance.now() - (speedMs - delay);
+    timer = setTimeout(tick, delay);
+  }
+
+  function tick() {
+    timer = null;
+    if (index < steps.length - 1) {
+      index++;
+      render();
+      if (playing) schedule(speedMs);
+    } else {
+      stop();
+    }
+  }
+
   function stop() {
     playing = false;
     playBtn.textContent = "▶ Play";
-    if (timer) { clearInterval(timer); timer = null; }
+    if (timer) { clearTimeout(timer); timer = null; }
   }
 
   function play() {
-    if (index === steps.length - 1) index = 0;
     playing = true;
     playBtn.textContent = "⏸ Pause";
-    timer = setInterval(() => {
-      if (index < steps.length - 1) {
-        index++;
-        render();
-      } else {
-        stop();
-      }
-    }, speedMs);
+    if (index === steps.length - 1) { index = 0; render(); }
+    schedule(speedMs);
   }
 
+  function setSpeed(mult) {
+    const elapsed = performance.now() - tickStartedAt;
+    speedMs = Math.round(BASE_STEP_MS / mult);
+    applySpeed();
+    if (playing && timer) {
+      // keep the time already waited; if the new pace is already due, step now
+      clearTimeout(timer);
+      schedule(Math.max(0, speedMs - elapsed));
+    }
+  }
+
+  try {
+    const saved = localStorage.getItem("kodo-viz-speed");
+    if (saved && [...speedSelect.options].some(o => o.value === saved)) speedSelect.value = saved;
+  } catch (err) { /* storage blocked: keep 1x */ }
+  setSpeed(Number(speedSelect.value));
+
+  restartBtn.addEventListener("click", () => { stop(); if (index !== 0) { index = 0; render(); } });
   prevBtn.addEventListener("click", () => { stop(); if (index > 0) { index--; render(); } });
   nextBtn.addEventListener("click", () => { stop(); if (index < steps.length - 1) { index++; render(); } });
   playBtn.addEventListener("click", () => { playing ? stop() : play(); });
   speedSelect.addEventListener("change", () => {
-    speedMs = Number(speedSelect.value);
-    if (playing) { stop(); play(); }
+    setSpeed(Number(speedSelect.value));
+    try { localStorage.setItem("kodo-viz-speed", speedSelect.value); } catch (err) { /* ignore */ }
   });
+
+  // ---- split pane ------------------------------------------------------
+  // The code column width is --viz-split (a % of the grid). The CSS clamps it
+  // so the code keeps 280px and the visualization 340px. Dragging only
+  // changes that variable; the tree drawing (the one view that sizes itself
+  // from its box) is redrawn for the current step when its box changes width.
+  const grid = document.getElementById("viz-grid");
+  const divider = document.getElementById("viz-divider");
+  const layoutResetBtn = document.getElementById("viz-layout-reset");
+  const SPLIT_DEFAULT = 55;
+  const CODE_MIN = 280;
+  const VIZ_MIN = 340;
+  let split = SPLIT_DEFAULT;
+
+  function splitBounds() {
+    const w = grid.clientWidth;
+    if (!w) return [0, 100];
+    const lo = CODE_MIN / w * 100;
+    const hi = (w - VIZ_MIN - divider.offsetWidth) / w * 100;
+    return hi > lo ? [lo, hi] : [lo, lo];
+  }
+
+  function setSplit(pct, save) {
+    split = Math.min(100, Math.max(0, pct));
+    grid.style.setProperty("--viz-split", split.toFixed(2) + "%");
+    const [lo, hi] = splitBounds();
+    divider.setAttribute("aria-valuemin", Math.round(lo));
+    divider.setAttribute("aria-valuemax", Math.round(hi));
+    divider.setAttribute("aria-valuenow", Math.round(Math.min(hi, Math.max(lo, split))));
+    layoutResetBtn.disabled = Math.abs(split - SPLIT_DEFAULT) < 0.5;
+    if (save) {
+      try { localStorage.setItem("kodo-viz-split", split.toFixed(2)); } catch (err) { /* ignore */ }
+    }
+  }
+
+  try {
+    const saved = parseFloat(localStorage.getItem("kodo-viz-split"));
+    if (saved > 0 && saved < 100) split = saved;
+  } catch (err) { /* storage blocked: keep the default */ }
+  setSplit(split, false);
+
+  let dragFrame = null;
+  let dragPct = null;
+  divider.addEventListener("pointerdown", e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    divider.setPointerCapture(e.pointerId);
+    grid.classList.add("visualizer__grid--resizing");
+    document.body.classList.add("is-resizing-x");
+  });
+  divider.addEventListener("pointermove", e => {
+    if (!divider.hasPointerCapture(e.pointerId)) return;
+    const rect = grid.getBoundingClientRect();
+    const [lo, hi] = splitBounds();
+    const x = e.clientX - rect.left - divider.offsetWidth / 2;
+    dragPct = Math.min(hi, Math.max(lo, x / rect.width * 100));
+    if (!dragFrame) {
+      dragFrame = requestAnimationFrame(() => { dragFrame = null; setSplit(dragPct, false); });
+    }
+  });
+  function endDrag(e) {
+    if (!divider.hasPointerCapture(e.pointerId)) return;
+    divider.releasePointerCapture(e.pointerId);
+    grid.classList.remove("visualizer__grid--resizing");
+    document.body.classList.remove("is-resizing-x");
+    if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = null; }
+    if (dragPct !== null) { setSplit(dragPct, true); dragPct = null; }
+  }
+  divider.addEventListener("pointerup", endDrag);
+  divider.addEventListener("pointercancel", endDrag);
+  divider.addEventListener("dblclick", () => setSplit(SPLIT_DEFAULT, true));
+  divider.addEventListener("keydown", e => {
+    const [lo, hi] = splitBounds();
+    const cur = Math.min(hi, Math.max(lo, split));
+    const by = e.shiftKey ? 10 : 5;
+    let next = null;
+    if (e.key === "ArrowLeft") next = cur - by;
+    else if (e.key === "ArrowRight") next = cur + by;
+    else if (e.key === "Home") next = lo;
+    else if (e.key === "End") next = hi;
+    else if (e.key === "Enter") next = SPLIT_DEFAULT;
+    if (next === null) return;
+    e.preventDefault();
+    setSplit(e.key === "Enter" ? next : Math.min(hi, Math.max(lo, next)), true);
+  });
+  layoutResetBtn.addEventListener("click", () => setSplit(SPLIT_DEFAULT, true));
+
+  // redraw a tree when its box changes width (drag, window resize, layout
+  // switch); same step, no animation, play state untouched
+  let lastStructureWidth = structureRoot.clientWidth;
+  let redrawFrame = null;
+  if (window.ResizeObserver) {
+    new ResizeObserver(() => {
+      const w = structureRoot.clientWidth;
+      if (w === lastStructureWidth) return;
+      lastStructureWidth = w;
+      const s = steps[index].structure;
+      const hasTree = s && Object.values(s).some(v => v && !Array.isArray(v) && v.kind === "tree");
+      if (!hasTree || redrawFrame) return;
+      redrawFrame = requestAnimationFrame(() => {
+        redrawFrame = null;
+        const wasAnimating = animating;
+        animating = false;
+        renderStructure(steps[index]);
+        animating = wasAnimating;
+      });
+    }).observe(structureRoot);
+  }
 
   render();
 })();
 </script>
 
-{% endblock %}
+{% endblock %}

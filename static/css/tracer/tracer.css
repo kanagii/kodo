@@ -104,17 +104,131 @@
   margin-left: 4px;
 }
 
+/* reset layout: icon-only, sits after the step counter */
+.visualizer__layout-reset {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.visualizer__layout-reset .icon { width: 15px; height: 15px; }
+
+.visualizer__layout-reset:hover:not(:disabled),
+.visualizer__layout-reset:focus-visible {
+  color: var(--text);
+  background: var(--surface-2);
+}
+
+.visualizer__layout-reset:disabled { opacity: 0.4; cursor: default; }
+
+.visualizer__layout-reset[data-tooltip]:hover:not(:disabled)::after,
+.visualizer__layout-reset[data-tooltip]:focus-visible::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  padding: 5px 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* code | divider | visualization. --viz-split is set by the page script;
+   the clamp keeps 280px of code and 340px of visualization */
 .visualizer__grid {
   display: grid;
-  grid-template-columns: 1.1fr 0.9fr;
-  gap: 20px;
+  grid-template-columns:
+    clamp(280px, var(--viz-split, 55%), calc(100% - 340px - 20px))
+    20px
+    minmax(0, 1fr);
+}
+
+.visualizer__grid > * { min-width: 0; }
+
+.visualizer__divider {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.visualizer__divider-grip {
+  width: 2px;
+  border-radius: 2px;
+  background: var(--border);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+/* a short handle so the divider reads as draggable; kept near the top
+   (not the middle) so it is on screen even when the code is long */
+.visualizer__divider::after {
+  content: "";
+  position: absolute;
+  top: min(50%, 140px);
+  left: 50%;
+  width: 6px;
+  height: 36px;
+  transform: translate(-50%, -50%);
+  border-radius: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.visualizer__divider:hover .visualizer__divider-grip { background: var(--text-faint); }
+.visualizer__divider:hover::after { border-color: var(--text-faint); }
+
+.visualizer__divider:focus-visible .visualizer__divider-grip,
+.visualizer__grid--resizing .visualizer__divider-grip {
+  width: 3px;
+  background: var(--edge);
+}
+
+.visualizer__divider:focus-visible::after,
+.visualizer__grid--resizing .visualizer__divider::after {
+  border-color: var(--edge);
+  background: var(--edge);
+}
+
+/* while dragging: no text selection, col-resize cursor everywhere */
+body.is-resizing-x,
+body.is-resizing-x * {
+  cursor: col-resize !important;
+  user-select: none;
 }
 
 @media (max-width: 900px) {
-  .visualizer__grid { grid-template-columns: 1fr; }
+  /* stacked: code on top with its own scroll, visualization below */
+  .visualizer__grid {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  .visualizer__divider { display: none; }
+  .visualizer__code {
+    max-height: 40vh;
+    overflow-y: auto;
+  }
 }
 
 .visualizer__code {
+  position: relative;
   background: var(--cb-bg);
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1638,3 +1752,206 @@
    of it when the pointer labels beside it need room too */
 .ll-node { flex-shrink: 0; }
 .ll-node__val { white-space: nowrap; }
+
+/* ==========================================================================
+   Step animations (static/js/shared/motion.js) and the "animate" toggle
+   ========================================================================== */
+
+/* removed items fade out where they were, positioned inside this box */
+#viz-structure {
+  position: relative;
+  --motion-flash: var(--edge-soft);
+}
+
+.visualizer__line { transition: background-color 0.12s ease; }
+
+.visualizer__motion {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-faint);
+  cursor: pointer;
+  user-select: none;
+}
+
+.visualizer__motion-input { accent-color: var(--accent); margin: 0; }
+
+/* ==========================================================================
+   Tree drawing (binary trees / BST)
+   ========================================================================== */
+
+.tree-caption {
+  display: inline-block;
+  font-size: 12px;
+  color: var(--edge);
+  background: var(--edge-soft);
+  border-radius: 4px;
+  padding: 4px 8px;
+  margin-bottom: 10px;
+}
+
+.tree-empty { display: inline-block; margin-bottom: 8px; }
+
+.tree-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  margin-bottom: 6px;
+}
+
+.tree {
+  position: relative;
+}
+
+.tree__edges {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+
+.tree__edge {
+  stroke: var(--text-faint);
+  stroke-width: 1.5;
+}
+
+.tree__edge--path {
+  stroke: var(--edge);
+  stroke-width: 2.5;
+}
+
+.tree__edge--broken {
+  stroke: var(--danger);
+  stroke-dasharray: 4 3;
+}
+
+.tree__loose-divider {
+  position: absolute;
+  top: 6px;
+  bottom: 0;
+  border-left: 1px dashed var(--border);
+}
+
+.tree__loose-tag {
+  position: absolute;
+  top: 4px;
+  font-size: 10px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.tree-node {
+  position: absolute;
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 1.5px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+/* the tints below sit on --bg so edge lines don't show through the nodes */
+.tree-node__val { white-space: nowrap; }
+
+.tree-node--path {
+  border-color: var(--edge);
+  background: linear-gradient(var(--edge-soft), var(--edge-soft)), var(--bg);
+  color: var(--edge);
+}
+
+.tree-node--visited {
+  border-color: var(--edge);
+  background: var(--edge);
+  color: var(--bg);
+}
+
+.tree-node--focus {
+  border-color: var(--accent);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg);
+  color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.tree-node--loose { border-style: dashed; }
+
+.tree-node--bad {
+  border-color: var(--danger);
+  background: linear-gradient(var(--danger-soft), var(--danger-soft)), var(--bg);
+  color: var(--danger);
+}
+
+/* visit number, top right of the node */
+.tree-node__order {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  color: var(--edge);
+  font-size: 9.5px;
+  line-height: 14px;
+  text-align: center;
+}
+
+.tree-node__root {
+  position: absolute;
+  bottom: calc(100% + 3px);
+  font-size: 10px;
+  color: var(--text-faint);
+}
+
+/* variables pointing here (node, cur, parent ...), under the node */
+.tree-node__ptrs {
+  position: absolute;
+  top: calc(100% + 2px);
+  font-size: 10px;
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.tree-visit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+  margin-top: 6px;
+}
+
+.tree-visit__label { color: var(--text-faint); margin-right: 4px; }
+.tree-visit__arrow { color: var(--text-faint); }
+
+.tree-visit__item {
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--edge-soft);
+  color: var(--edge);
+}
+
+.tree-visit__item--last {
+  background: var(--edge);
+  color: var(--bg);
+}
+
+.tree-note { display: inline-flex; height: auto; padding: 4px 8px; margin-top: 6px; }
+
+.tree-warning {
+  font-size: 12px;
+  color: var(--danger);
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .visualizer__line,
+  .tree-node { transition: none; }
+}
