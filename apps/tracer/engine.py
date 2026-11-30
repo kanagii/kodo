@@ -11,17 +11,22 @@ bare `return` — gets its own correctly-timed step instead of being missed.
 
 SECURITY NOTE — read before exposing this anywhere beyond your own machine:
 This runs user-submitted code with exec(). The restricted builtins list
-below blocks the obvious dangerous calls (no open, no __import__, no os/sys
-access), and a step cap + time cap stop runaway infinite loops from hanging
+below blocks the obvious dangerous calls (no open, no os/sys access; imports
+are limited to the small modules in ALLOWED_MODULES), and a step cap + time
+cap stop runaway infinite loops from hanging
 the server. This is a reasonable safeguard for trusted, small-scale use
 (you, plus a couple of classmates testing locally) — it is NOT a real
 sandbox. Do not deploy this as a public-facing endpoint without running
 traced code in an isolated subprocess or container instead.
 """
 
+import ast
+import collections
+import json
+import math
+import queue as _queue
 import sys
 import time
-import json
 import types
 
 
@@ -29,20 +34,116 @@ MAX_STEPS = 500
 MAX_SECONDS = 3
 MAX_OUTPUT_CHARS = 10000
 TRACE_FILENAME = "<kodo_trace>"
+DRIVER_FILENAME = "<kodo_driver>"  # starter-template driver: runs, but is never traced
 MAX_NODES = 50  # cap on nodes recorded per step so snapshots stay small
 
 # Attribute names students commonly use for a node's link and payload.
 NEXT_ATTRS = ("next", "nxt", "link")
 VALUE_ATTRS = ("value", "val", "data", "key", "item", "element")
+# Attributes a wrapper class uses to hold its nodes: LinkedList.head,
+# LinkedStack.top, LinkedQueue.front/rear ...
+ENTRY_ATTRS = ("head", "top", "front", "rear", "tail", "first", "last")
+CHAIN_START_ATTRS = ("head", "top", "front", "first")  # pointers a chain is drawn from
 
 _NOT_NODES = (
     type, types.FunctionType, types.BuiltinFunctionType, types.ModuleType,
     str, bytes, int, float, bool, list, tuple, dict, set,
+    collections.deque, _queue.Queue,
 )
+
+# Variable names that usually hold a stack or a queue; used to pick the right
+# list when a frame holds several.
+SEQ_NAMES = {
+    "stack": ("stack", "stk", "st", "s"),
+    "queue": ("queue", "que", "q", "dq", "deque"),
+}
 
 
 class TraceLimitExceeded(Exception):
     pass
+
+
+# ---- allowed imports --------------------------------------------------------
+# A traced snippet may import only these. Each is a small module object that
+# exposes just the names students need, not the real module (the real
+# `collections` carries a reference to `sys`).
+
+class _NonBlocking:
+    """queue.Queue.get() on an empty queue waits forever for another thread,
+    which would hang the server. Here it raises queue.Empty instead (and put()
+    on a full queue raises queue.Full)."""
+
+    def get(self, block=True, timeout=None):
+        return super().get(block=False)
+
+    def put(self, item, block=True, timeout=None):
+        return super().put(item, block=False)
+
+
+class _SafeQueue(_NonBlocking, _queue.Queue):
+    pass
+
+
+class _SafeLifoQueue(_NonBlocking, _queue.LifoQueue):
+    pass
+
+
+class _SafePriorityQueue(_NonBlocking, _queue.PriorityQueue):
+    pass
+
+
+for _cls, _name in ((_SafeQueue, "Queue"), (_SafeLifoQueue, "LifoQueue"),
+                    (_SafePriorityQueue, "PriorityQueue")):
+    _cls.__name__ = _cls.__qualname__ = _name
+
+
+def _module(name, **attrs):
+    mod = types.ModuleType(name)
+    for key, value in attrs.items():
+        setattr(mod, key, value)
+    return mod
+
+
+ALLOWED_MODULES = {
+    "collections": _module(
+        "collections",
+        deque=collections.deque,
+        defaultdict=collections.defaultdict,
+        OrderedDict=collections.OrderedDict,
+    ),
+    "queue": _module(
+        "queue",
+        Queue=_SafeQueue, LifoQueue=_SafeLifoQueue, PriorityQueue=_SafePriorityQueue,
+        Empty=_queue.Empty, Full=_queue.Full,
+    ),
+    "math": math,
+}
+
+
+def _safe_import(name, globals=None, locals=None, fromlist=(), level=0):
+    module = ALLOWED_MODULES.get(name) if level == 0 else None
+    if module is None:
+        allowed = ", ".join(sorted(ALLOWED_MODULES))
+        raise ImportError(f"Kodo can only import {allowed} (not {name}).")
+    for attr in fromlist or ():
+        if not hasattr(module, attr):
+            raise ImportError(f"cannot import name {attr!r} from {name!r} in Kodo")
+    return module
+
+
+def _seq_items(value):
+    """Items of a list-like container, front/bottom first, or None.
+    Covers list, tuple, collections.deque and queue.Queue/LifoQueue/PriorityQueue."""
+    if isinstance(value, (list, tuple, collections.deque)):
+        return list(value)
+    if isinstance(value, _queue.PriorityQueue):
+        try:
+            return sorted(value.queue)  # the heap's order isn't the order items leave in
+        except TypeError:
+            return list(value.queue)
+    if isinstance(value, _queue.Queue):
+        return list(value.queue)
+    return None
 
 
 class Node:
@@ -121,16 +222,21 @@ def _node_value(node):
     return _json_safe(raw)
 
 
-def _list_head(obj):
-    """For wrapper classes like `class LinkedList: self.head = ...`:
-    returns (head_node_or_None, True) if obj looks like one, else (None, False)."""
+def _list_entries(obj):
+    """For wrapper classes (LinkedList.head, LinkedStack.top, LinkedQueue.front/rear):
+    [(attr, node_or_None), ...] for the entry attributes it has, else []."""
     if obj is None or isinstance(obj, _NOT_NODES) or _next_attr(obj) is not None:
-        return None, False
-    if hasattr(obj, "head"):
-        head = getattr(obj, "head")
-        if head is None or _next_attr(head) is not None:
-            return head, True
-    return None, False
+        return []
+    attrs = getattr(obj, "__dict__", None)
+    if not isinstance(attrs, dict):
+        return []
+    found = []
+    for name in ENTRY_ATTRS:
+        if name in attrs:
+            value = attrs[name]
+            if value is None or _next_attr(value) is not None:
+                found.append((name, value))
+    return found
 
 
 def _short(value):
@@ -159,12 +265,15 @@ def _json_safe(value, depth=0):
     and other student objects become {"__obj__": "text"} so the page can show
     them readably instead of a raw repr."""
     try:
-        json.dumps(value)
-        return value
+        # round-trip so lists/dicts are copied: the snapshot must keep the
+        # values as they were at this step, not follow later mutations
+        return json.loads(json.dumps(value))
     except (TypeError, ValueError):
         pass
     if depth > 4:
         return repr(value)
+    if isinstance(value, (collections.deque, _queue.Queue)):
+        return [_json_safe(v, depth + 1) for v in _seq_items(value)]
     if _next_attr(value) is not None:
         return {"__ptr__": _node_value(value), "cls": type(value).__name__}
     if isinstance(value, (list, tuple)):
@@ -181,35 +290,51 @@ def _hidden(value):
     return isinstance(value, (type, types.FunctionType, types.ModuleType))
 
 
+def _variable_value(value):
+    """Like _json_safe, but a deque or queue.Queue keeps its type name for the
+    variables panel: {"__seq__": "deque", "items": [...]}."""
+    if isinstance(value, (collections.deque, _queue.Queue)):
+        return {"__seq__": type(value).__name__, "items": _json_safe(value)}
+    return _json_safe(value)
+
+
 def _snapshot_variables(locals_dict):
     return {
-        key: _json_safe(value)
+        key: _variable_value(value)
         for key, value in locals_dict.items()
         if not key.startswith("__") and not _hidden(value)
     }
 
 
-def _linked_list_snapshot(locals_dict):
-    """Returns (label, snapshot) when any local is a node (or a list wrapper
-    holding one), else None. The snapshot lists every chain of nodes, which
-    variable points at which node, and which variables are None."""
+def _linked_list_snapshot(locals_dict, allow_empty=False):
+    """Returns (label, snapshot) when any local is a node (or a wrapper that
+    holds one), else None. The snapshot lists every chain of nodes, which
+    variable points at which node, and which variables are None. With
+    allow_empty, a wrapper whose entry pointers are all None (an empty
+    stack/queue/list) is still reported, with no chains."""
     named = []       # (variable label, node)
     null_ptrs = []
+    wrapper_label = None
     for key, value in locals_dict.items():
         if key.startswith("__"):
             continue
         if _next_attr(value) is not None:
             named.append((key, value))
             continue
-        head, is_wrapper = _list_head(value)
-        if is_wrapper:
-            if head is None:
-                null_ptrs.append(key + ".head")
-            else:
-                named.append((key + ".head", head))
+        entries = _list_entries(value)
+        if entries:
+            for attr, node in entries:
+                if node is None:
+                    null_ptrs.append(f"{key}.{attr}")
+                else:
+                    named.append((f"{key}.{attr}", node))
+            if wrapper_label is None:
+                wrapper_label = f"{key}.{entries[0][0]}"
         elif value is None:
             null_ptrs.append(key)
     if not named:
+        if allow_empty and wrapper_label is not None:
+            return wrapper_label, {"kind": "linked_list", "chains": [], "null_ptrs": null_ptrs}
         return None
 
     ptrs = {}
@@ -256,15 +381,24 @@ def _linked_list_snapshot(locals_dict):
             node = getattr(node, attr, None)
         chains.append({"nodes": items, "tail": tail, "cycle_to": cycle_to})
 
-    for nid, n in nodes.items():          # real heads first
+    # 1) chains start where head/top/front point, so a node that was removed
+    #    (and still points back into the list) is shown apart, not on top of it
+    for name, node in named:
+        if name.split(".")[-1] in CHAIN_START_ATTRS and id(node) not in visited:
+            build_chain(node)
+    # 2) then any node nothing points to
+    for nid, n in nodes.items():
         if nid not in pointed_to and nid not in visited:
             build_chain(n)
-    for nid, n in nodes.items():          # then anything left (pure cycles)
+    # 3) then whatever is left (pure cycles)
+    for nid, n in nodes.items():
         if nid not in visited:
             build_chain(n)
 
     names = [name for name, _ in named]
-    label = "head" if "head" in names else names[0]
+    # name the drawing after the structure (s.top, q.front), even while the
+    # only node around is a new one that isn't linked in yet
+    label = next((n for n in names if n.split(".")[-1] in CHAIN_START_ATTRS), wrapper_label or names[0])
     return label, {"kind": "linked_list", "chains": chains, "null_ptrs": null_ptrs}
 
 
@@ -283,27 +417,79 @@ def _stack_locals(frame):
     return merged
 
 
-def _array_snapshot(locals_dict):
-    for key, value in locals_dict.items():
+def _array_snapshot(frame_locals, stack_locals=None, hint=""):
+    """{label: [items]} for the list the page should draw, or None.
+
+    Without a stack/queue hint: the first list, tuple, deque or queue.Queue in
+    the running frame. With one, every list-like value in the whole call stack is a
+    candidate, including a wrapper's attribute (self.items, self.data ...),
+    and the best one wins: a deque/queue.Queue, then a name such as `queue`
+    or `stack`, then a wrapper's list, then any other list. On a tie the
+    running frame wins."""
+    if hint not in ("stack", "queue"):
+        for key, value in frame_locals.items():
+            if not key.startswith("__") and _seq_items(value) is not None:
+                return {key: _json_safe(_seq_items(value))}
+        return None
+
+    names = SEQ_NAMES[hint]
+    builtin_kinds = (
+        (collections.deque, _queue.Queue) if hint == "queue"
+        else (collections.deque, _queue.LifoQueue)
+    )
+
+    def score(name, value):
+        if isinstance(value, builtin_kinds):
+            return 4
+        short = name.split(".")[-1].lower()
+        if short in names or hint in short:
+            return 3
+        return 2 if "." in name else 1
+
+    scope = dict(stack_locals or frame_locals)
+    ordered = list(frame_locals.items()) + [
+        (k, v) for k, v in scope.items() if k not in frame_locals
+    ]
+    best = None  # (score, label, value)
+    for key, value in ordered:
         if key.startswith("__"):
             continue
-        if isinstance(value, (list, tuple)):
-            return {key: _json_safe(value)}
-    return None
+        found = []
+        if _seq_items(value) is not None:
+            found.append((key, value))
+        elif _is_user_instance(value):
+            for attr, item in value.__dict__.items():
+                if not attr.startswith("__") and _seq_items(item) is not None:
+                    found.append((f"{key}.{attr}", item))
+                    break
+        for label, item in found:
+            s = score(label, item)
+            if best is None or s > best[0]:
+                best = (s, label, item)
+    if best is None:
+        return None
+    return {best[1]: _json_safe(_seq_items(best[2]))}
 
 
-def _guess_structure_snapshot(frame_locals, stack_locals, previous=None):
-    """Linked list (looked for across the whole call stack) wins; otherwise an
-    array in the running frame; otherwise keep showing the last linked list
-    so the panel doesn't go blank between frames."""
-    linked = _linked_list_snapshot(stack_locals)
+def _guess_structure_snapshot(frame_locals, stack_locals, previous=None, hint=""):
+    """Linked structure (looked for across the whole call stack) wins; otherwise
+    an array/list in the running frame; otherwise keep showing the last
+    structure so the panel doesn't go blank between frames."""
+    linked = _linked_list_snapshot(
+        stack_locals, allow_empty=hint in ("linked_list", "stack", "queue")
+    )
     if linked is not None:
         label, snapshot = linked
         return {label: snapshot}
-    array = _array_snapshot(frame_locals)
+    array = _array_snapshot(frame_locals, stack_locals, hint)
     if array is not None:
         return array
-    return previous
+    if previous is not None and (
+        hint in ("linked_list", "stack", "queue")
+        or isinstance(next(iter(previous.values())), dict)
+    ):
+        return previous
+    return None
 
 
 def _frame_label(frame):
@@ -317,9 +503,39 @@ def _frame_label(frame):
     return getattr(code, "co_qualname", code.co_name) + "()"
 
 
-def run_traced_code(source_code):
+_GENERATOR_FLAGS = 0x20 | 0x80 | 0x100 | 0x200  # generator / coroutine / async-generator code
+
+
+def _tracks_returns(code):
+    """Plain functions and methods only. Skips the module body, class bodies,
+    lambdas/comprehensions, generators (their 'return' events are yields) and
+    __init__ (it always returns None)."""
+    return (
+        bool(code.co_flags & 0x01)
+        and not code.co_flags & _GENERATOR_FLAGS
+        and not code.co_name.startswith("<")
+        and code.co_name != "__init__"
+    )
+
+
+def _cap(value, limit=600):
+    """Keep one recorded argument/return value from bloating the stored trace."""
+    try:
+        text = json.dumps(value)
+    except (TypeError, ValueError):
+        return value
+    if len(text) > limit:
+        return {"__obj__": text[:120] + " \u2026"}
+    return value
+
+
+def run_traced_code(source_code, data_structure="", driver=None):
     """
-    Runs source_code and returns (steps, error_message).
+    Runs source_code and returns (steps, error_message). data_structure is the
+    editor's dropdown value ("stack", "queue", ...) and only helps pick what to draw.
+    driver is optional code run right after source_code, in the same namespace,
+    to create the student's object and call their methods (see starters.py).
+    Its own lines are not recorded; the student's code it calls is.
     steps: list of {"line_number": int, "variables": {...}, "structure": {...} | None, "output": str}
     error_message: None on a clean run, else a short description.
     """
@@ -328,7 +544,9 @@ def run_traced_code(source_code):
     pending = {}        # id(frame) -> line number whose post-state we're waiting to capture
     output_buffer = []  # text printed since the last flush, across all frames
     output_total_len = [0]  # mutable counter (list so the closure below can update it)
-    last_linked = [None]    # most recent linked-list snapshot, reused when a frame has none
+    last_linked = [None]    # most recent structure snapshot, reused when a frame has none
+    call_args = {}          # id(frame) -> arguments the function was called with
+    raised = set()          # frames currently unwinding because of an exception
 
     def captured_print(*args, **kwargs):
         sep = kwargs.get("sep", " ")
@@ -345,17 +563,20 @@ def run_traced_code(source_code):
             output_text = "".join(output_buffer)
             output_buffer.clear()
             structure = _guess_structure_snapshot(
-                frame.f_locals, _stack_locals(frame), last_linked[0]
+                frame.f_locals, _stack_locals(frame), last_linked[0], data_structure
             )
-            if structure and isinstance(next(iter(structure.values())), dict):
+            if structure:
                 last_linked[0] = structure
-            steps.append({
+            step = {
                 "line_number": line,
                 "variables": {**_snapshot_variables(frame.f_locals),
                               "__frame__": _frame_label(frame)},
                 "structure": structure,
                 "output": output_text,
-            })
+            }
+            steps.append(step)
+            return step
+        return None
 
     safe_builtins = {
         "range": range, "len": len, "int": int, "float": float,
@@ -363,12 +584,20 @@ def run_traced_code(source_code):
         "tuple": tuple, "bool": bool, "min": min, "max": max,
         "sum": sum, "sorted": sorted, "enumerate": enumerate,
         "zip": zip, "abs": abs, "isinstance": isinstance,
+        "reversed": reversed, "any": any, "all": all, "round": round,
+        "iter": iter, "next": next, "map": map, "filter": filter,
+        "repr": repr, "hasattr": hasattr,
         "print": captured_print,
         "True": True, "False": False, "None": None,
         # needed so students can write their own `class Node:` / `class LinkedList:`
         "__build_class__": __build_class__, "object": object, "super": super,
+        # `import` / `from ... import` of the modules in ALLOWED_MODULES only
+        "__import__": _safe_import,
         "Exception": Exception, "ValueError": ValueError, "IndexError": IndexError,
         "KeyError": KeyError, "TypeError": TypeError,
+        "AttributeError": AttributeError, "RuntimeError": RuntimeError,
+        "StopIteration": StopIteration, "ZeroDivisionError": ZeroDivisionError,
+        "NotImplementedError": NotImplementedError,
     }
 
     # One shared namespace (not separate globals/locals) so functions and
@@ -380,7 +609,17 @@ def run_traced_code(source_code):
         if frame.f_code.co_filename != TRACE_FILENAME:
             return None
 
+        if event == "call":
+            if _tracks_returns(frame.f_code):
+                call_args[id(frame)] = {
+                    key: _cap(_json_safe(value))
+                    for key, value in frame.f_locals.items()
+                    if not key.startswith("__")
+                }
+            return trace_calls
+
         if event == "line":
+            raised.discard(id(frame))  # execution continued, so the exception was handled
             if len(steps) >= MAX_STEPS:
                 raise TraceLimitExceeded(
                     f"Stopped after {MAX_STEPS} steps — likely an infinite loop."
@@ -392,21 +631,87 @@ def run_traced_code(source_code):
             flush(frame)
             pending[id(frame)] = frame.f_lineno
 
-        elif event in ("return", "exception"):
+        elif event == "exception":
             flush(frame)
+            raised.add(id(frame))
+
+        elif event == "return":
+            flushed = flush(frame)
+            args_at_call = call_args.pop(id(frame), None)
+            unwinding = id(frame) in raised
+            raised.discard(id(frame))
+            if args_at_call is not None and flushed is not None and not unwinding:
+                flushed["variables"]["__return__"] = {
+                    "fn": getattr(frame.f_code, "co_qualname", frame.f_code.co_name),
+                    "args": args_at_call,
+                    "value": _cap(_json_safe(arg)),
+                }
 
         return trace_calls
 
     error_message = None
     try:
         compiled = compile(source_code, TRACE_FILENAME, "exec")
+        driver_compiled = compile(driver, DRIVER_FILENAME, "exec") if driver else None
         sys.settrace(trace_calls)
         exec(compiled, exec_globals)
+        if driver_compiled is not None:
+            exec(driver_compiled, exec_globals)
     except TraceLimitExceeded as e:
         error_message = str(e)
+    except SyntaxError as e:
+        # "invalid syntax (<kodo_trace>, line 4)" -> "SyntaxError on line 4: invalid syntax"
+        where = f" on line {e.lineno}" if e.lineno else ""
+        error_message = f"{type(e).__name__}{where}: {e.msg}"
+    except _queue.Empty:
+        # raised by our non-blocking queue.Queue.get(); its message is empty
+        error_message = "queue.Empty: get() was called on an empty queue."
     except Exception as e:
-        error_message = f"{type(e).__name__}: {e}"
+        error_message = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
     finally:
         sys.settrace(None)
 
     return steps, error_message
+
+def uncalled_hint(source_code, steps):
+    """Plain-English hint when the snippet defines functions but none of them
+    ever ran, so the trace only shows the definitions. `steps` are the stored
+    step dicts (each with "variables" holding "__frame__"). Returns None when
+    something did run inside a function, or when it can't tell (old sessions
+    recorded before __frame__ existed)."""
+    frames = [(s.get("variables") or {}).get("__frame__") for s in steps]
+    if not frames or any(f is None for f in frames):
+        return None
+    if any(f.endswith("()") for f in frames):
+        return None
+    try:
+        tree = ast.parse(source_code)
+    except SyntaxError:
+        return None
+    functions = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    if not functions:
+        return None
+
+    # The usual cause: the call meant to start the program is indented, so it
+    # ended up as the last line inside the function it calls.
+    for fn in functions:
+        last = fn.body[-1]
+        if (
+            isinstance(last, ast.Expr)
+            and isinstance(last.value, ast.Call)
+            and isinstance(last.value.func, ast.Name)
+            and last.value.func.id == fn.name
+        ):
+            return (
+                f"Nothing ran inside {fn.name}(). The call {fn.name}() on line "
+                f"{last.lineno} is indented, so it is part of {fn.name}() itself "
+                f"and never runs. Remove the indentation so it starts at the "
+                f"beginning of the line, then trace again."
+            )
+
+    names = ", ".join(f"{fn.name}()" for fn in functions[:3])
+    return (
+        f"Nothing ran inside your functions ({names}). The code only defines "
+        f"them, so the trace stops after the definitions. Add a call such as "
+        f"{functions[0].name}() at the end, with no indentation, then trace again."
+    )
