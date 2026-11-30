@@ -135,6 +135,70 @@ q.dequeue()
 q.is_empty()
 '''
 
+TREE_CODE = '''\
+class TreeNode:
+    def __init__(self, key):
+        self.key = key
+        self.left = None
+        self.right = None
+
+
+class BST:
+    # Binary search tree: smaller keys go left, larger keys go right.
+    # Duplicates are not stored: inserting a key that is already in the
+    # tree changes nothing and returns False.
+    def __init__(self):
+        self.root = None
+
+    def insert(self, key):
+        # Add a new node for key in the right place. Return True if it was
+        # added, False if key was already in the tree.
+        pass
+
+    def search(self, key):
+        # Return True if key is in the tree, else False.
+        pass
+
+    def delete(self, key):
+        # Remove the node holding key (do nothing if it isn't there).
+        # A node with two children takes its inorder successor's key.
+        pass
+
+    def inorder(self):
+        # Return the keys in left, node, right order (sorted for a BST).
+        pass
+
+    def preorder(self):
+        # Return the keys in node, left, right order.
+        pass
+
+    def postorder(self):
+        # Return the keys in left, right, node order.
+        pass
+
+    def level_order(self):
+        # Return the keys level by level, left to right (use a queue).
+        pass
+'''
+
+TREE_DRIVER = '''\
+t = BST()
+t.search(10)
+for key in [50, 30, 70, 20, 40, 60]:
+    t.insert(key)
+t.insert(40)
+t.search(60)
+t.search(65)
+t.inorder()
+t.preorder()
+t.postorder()
+t.level_order()
+t.delete(20)
+t.delete(30)
+t.delete(50)
+t.delete(99)
+'''
+
 # key -> label, starter code, driver, and the entry point the driver needs:
 # ("function", name, ()) or ("class", name, (method, ...)).
 STARTERS = {
@@ -161,6 +225,13 @@ STARTERS = {
         "code": QUEUE_CODE,
         "driver": QUEUE_DRIVER,
         "entry": ("class", "Queue", ("enqueue", "dequeue", "peek", "is_empty")),
+    },
+    "tree": {
+        "label": "Tree (BST)",
+        "code": TREE_CODE,
+        "driver": TREE_DRIVER,
+        "entry": ("class", "BST", ("insert", "search", "delete", "inorder",
+                                   "preorder", "postorder", "level_order")),
     },
 }
 
