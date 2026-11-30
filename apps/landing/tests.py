@@ -50,3 +50,20 @@ class LandingRedirectTests(TestCase):
         response = self.client.post(reverse("logout"), follow=True)
         self.assertEqual(response.redirect_chain, [(reverse("landing"), 302)])
         self.assertTemplateUsed(response, "landing/landing.html")
+
+
+class LandingContentTests(TestCase):
+    def test_landing_has_demo_and_ctas(self):
+        response = self.client.get(reverse("landing"))
+        self.assertContains(response, 'id="demo"')
+        self.assertContains(response, "js/shared/highlight.js")
+        self.assertContains(response, "js/shared/motion.js")
+        self.assertContains(response, 'href="%s"' % reverse("register"))
+        self.assertContains(response, 'href="#how-it-works"')
+        self.assertContains(response, 'id="how-it-works"')
+
+    def test_landing_only_advertises_built_structures(self):
+        content = self.client.get(reverse("landing")).content.decode().lower()
+        for name in ["array", "linked list", "stack", "queue", "tree"]:
+            self.assertIn(name, content)
+        self.assertNotIn("graph", content)
