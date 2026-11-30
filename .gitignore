@@ -16,3 +16,7 @@ __pycache__/
 
 # IDE
 .idea/
+
+# Vercel
+staticfiles/
+.vercel/
