@@ -24,6 +24,9 @@
       } catch (e) { /* storage blocked: keep the server's theme */ }
     })();
   </script>
+  <link rel="icon" href="{% static 'images/shared/kodo-mark.svg' %}" type="image/svg+xml">
+  <link rel="icon" href="{% static 'images/shared/favicon-32.png' %}" type="image/png" sizes="32x32">
+  <link rel="apple-touch-icon" href="{% static 'images/shared/apple-touch-icon.png' %}">
   <link rel="stylesheet" href="{% static 'css/shared/base.css' %}">
   {% block extra_css %}{% endblock %}
 </head>
@@ -31,7 +34,7 @@
   {% block body %}
   <header class="nav">
     <div class="container nav__row">
-      <a class="nav__logo" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'landing' %}{% endif %}">kodo<span>.</span></a>
+      <a class="nav__logo" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'landing' %}{% endif %}"><img class="nav__mark" src="{% static 'images/shared/kodo-mark.svg' %}" alt="" width="24" height="24">kodo<span>.</span></a>
       {% if user.is_authenticated %}
         {% with current=request.resolver_match.url_name %}
         <nav class="nav__primary" aria-label="Main">
@@ -48,10 +51,9 @@
         <div class="nav__account">
           <a class="nav__identity{% if current == 'profile' %} nav__identity--active{% endif %}" href="{% url 'profile' %}" title="Profile"{% if current == 'profile' %} aria-current="page"{% endif %}>
             {% if user.profile.avatar %}
-              <img class="nav__avatar" src="{{ user.profile.avatar.url }}" alt="">
-            {% else %}
-              <span class="nav__avatar nav__avatar--initial mono" aria-hidden="true">{{ user.username|slice:":1"|upper }}</span>
+              <img class="nav__avatar" src="{{ user.profile.avatar.url }}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false;">
             {% endif %}
+            <span class="nav__avatar nav__avatar--initial mono" aria-hidden="true"{% if user.profile.avatar %} hidden{% endif %}>{{ user.username|slice:":1"|upper }}</span>
             <span class="nav__user mono">{{ user.username }}</span>
             <span class="sr-only">Profile</span>
           </a>

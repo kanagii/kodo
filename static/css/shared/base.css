@@ -419,6 +419,7 @@ p { margin: 0; }
 }
 
 .nav__logo span { color: var(--accent); }
+.nav__mark { align-self: center; margin-right: 8px; border-radius: 50%; }
 
 .nav__links {
   display: flex;
@@ -564,6 +565,9 @@ p { margin: 0; }
   color: var(--accent);
   font-size: 11px;
 }
+
+/* the initial waits hidden behind a picture, and shows if it fails to load */
+.nav__avatar[hidden] { display: none; }
 
 .nav__logout-form { display: inline; margin: 0; }
 
