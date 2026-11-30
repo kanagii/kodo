@@ -12,6 +12,7 @@ urlpatterns = [
     path("", include("apps.profile.urls")),
     path("", include("apps.settings.urls")),
     path("", include("apps.dashboard.urls")),
+    path("", include("apps.connections.urls")),
     path("tracer/", include("apps.tracer.urls")),
 ]
 
