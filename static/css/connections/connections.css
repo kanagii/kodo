@@ -1,0 +1,241 @@
+/* ==========================================================================
+   Connections page (/connections/) and the connect button on public
+   profiles (templates/connections/_action.html).
+   location: static/css/connections/connections.css
+   Loaded with profile/profile.css, which has the avatar and search box.
+   All colors come from the theme tokens in shared/base.css.
+   ========================================================================== */
+
+.connections { padding: 48px 0 96px; }
+
+.connections__head { margin-bottom: 28px; }
+.connections__title { font-size: 28px; }
+.connections__sub { margin-top: 4px; font-size: 13px; color: var(--text-dim); }
+
+/* Desktop: Discover and My connections on the left, Requests on the right.
+   Phones: one column in reading order (Discover, My connections, Requests). */
+.connections__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas:
+    "discover requests"
+    "mine     requests";
+  grid-template-rows: auto 1fr;
+  gap: 20px;
+  align-items: start;
+}
+.connections__discover { grid-area: discover; }
+.connections__mine { grid-area: mine; }
+.connections__requests { grid-area: requests; }
+
+/* --- panels ------------------------------------------------------------- */
+
+.conn-panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px 26px 26px;
+  min-width: 0;
+}
+
+.conn-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.conn-panel__title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--edge);
+}
+
+.conn-subhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-dim);
+  margin: 0 0 8px;
+}
+.conn-subhead + .conn-hint,
+.conn-subhead + .conn-list { margin-top: 0; }
+.conn-list + .conn-subhead,
+.conn-hint + .conn-subhead { margin-top: 22px; }
+
+.conn-count {
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--text-dim);
+  text-align: center;
+}
+.conn-count--accent { border-color: var(--accent); color: var(--accent); }
+
+.conn-hint { color: var(--text-dim); font-size: 13.5px; }
+.conn-hint--below { margin-top: 12px; }
+
+.conn-note {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+  font-size: 12.5px;
+  color: var(--text-faint);
+}
+
+.conn-status { min-height: 1.4em; margin: 8px 0 0; font-size: 12.5px; color: var(--text-faint); }
+.conn-status:empty { min-height: 0; margin: 0; }
+.conn-results { margin-top: 14px; transition: opacity 0.15s ease; }
+.conn-results[aria-busy="true"] { opacity: 0.55; }
+
+/* --- people rows -------------------------------------------------------- */
+
+.conn-list { list-style: none; margin: 0; padding: 0; }
+
+.conn-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+}
+.conn-person + .conn-person { border-top: 1px solid var(--border); }
+
+/* pending requests sit on a dashed rail, so they never look like connections */
+.conn-list--pending .conn-person {
+  padding-left: 12px;
+  border-left: 2px dashed var(--accent);
+}
+.conn-list--pending .conn-person + .conn-person { border-top: none; margin-top: 8px; }
+
+.conn-person__id {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px;
+  margin-left: -6px;
+  border-radius: var(--radius);
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+.conn-person__id:hover { background: var(--surface-2); }
+.conn-person__id:hover .conn-person__name { color: var(--accent); }
+.conn-person__id:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.conn-person__text { display: flex; flex-direction: column; min-width: 0; }
+.conn-person__name { font-size: 14px; color: var(--text); overflow-wrap: anywhere; transition: color 0.15s ease; }
+.conn-person__meta {
+  font-size: 12.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the requests column is narrow on desktop: buttons go under the name */
+.connections__requests .conn-person { flex-wrap: wrap; }
+.connections__requests .conn-person__id { flex-basis: 100%; }
+.connections__requests .conn-action { justify-content: flex-start; padding-left: 44px; }
+
+/* --- actions and states ----------------------------------------------- */
+
+.conn-action {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.conn-action__form { margin: 0; }
+.conn-action .btn { gap: 6px; }
+.conn-action .btn .icon { width: 15px; height: 15px; }
+.conn-action .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.conn-action__form[aria-busy="true"] .btn { opacity: 0.6; cursor: progress; }
+
+.conn-action__remove:hover { border-color: var(--danger); color: var(--danger); }
+.conn-action__remove--armed,
+.conn-action__remove--armed:hover {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.conn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+.conn-badge .icon { width: 13px; height: 13px; }
+.conn-badge--you { border-color: var(--accent); color: var(--accent); }
+.conn-badge--pending { border-style: dashed; border-color: var(--accent); color: var(--accent); }
+.conn-badge--connected { border-color: var(--edge); background: var(--edge-soft); color: var(--edge); }
+.conn-badge--declined { color: var(--text-faint); }
+
+/* --- empty states ------------------------------------------------------ */
+
+.conn-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  padding: 26px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 10px;
+  color: var(--text-faint);
+}
+.conn-empty .icon { width: 26px; height: 26px; margin-bottom: 4px; }
+.conn-empty--inline { padding: 18px 12px; }
+.conn-empty__title { color: var(--text); font-weight: 600; font-size: 14.5px; overflow-wrap: anywhere; }
+.conn-empty__text { color: var(--text-dim); font-size: 13px; max-width: 42ch; }
+
+/* --- result messages (shown above the page by shared/base.html) -------- */
+
+.form-success,
+.form-info {
+  border-radius: var(--radius);
+  padding: 11px 13px;
+  font-size: 13.5px;
+  margin: 20px 0 0;
+}
+.form-success { background: var(--edge-soft); border: 1px solid var(--edge); color: var(--edge); }
+.form-info { background: var(--accent-soft); border: 1px solid var(--accent); color: var(--text); }
+.form-error { margin: 20px 0 0; }
+
+/* --- small screens ------------------------------------------------------ */
+
+@media (max-width: 900px) {
+  .connections__layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "discover" "mine" "requests";
+    grid-template-rows: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .connections { padding-top: 32px; }
+  .conn-panel { padding: 20px 16px 22px; }
+  .conn-person { flex-wrap: wrap; }
+  .conn-person__id { flex-basis: 100%; }
+  .conn-action { justify-content: flex-start; padding-left: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conn-results,
+  .conn-person__id,
+  .conn-person__name { transition: none; }
+}
