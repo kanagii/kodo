@@ -1,7 +1,8 @@
 {% extends "shared/base.html" %}
 {% load static %}
 {% block title %}Settings — Kodo{% endblock %}
-{% block extra_css %}<link rel="stylesheet" href="{% static 'css/settings/settings.css' %}">{% endblock %}
+{% block extra_css %}<link rel="stylesheet" href="{% static 'css/settings/settings.css' %}">
+<link rel="stylesheet" href="{% static 'css/shared/codebox-themes.css' %}">{% endblock %}
 {% block content %}
 
 <section class="profile">
@@ -26,19 +27,36 @@
 
     <div class="profile__grid">
 
-      <div class="profile__card">
+      <div class="profile__card profile__card--wide">
         <h3 class="mono">appearance</h3>
-        <form method="post">
+        <form method="post" id="theme-form">
           {% csrf_token %}
-          <div class="field">
-            <label for="theme">Theme</label>
-            <select name="theme" id="theme">
-              {% for key, label in profile_obj.THEME_CHOICES %}
-                <option value="{{ key }}" {% if profile_obj.theme == key %}selected{% endif %}>{{ label }}</option>
-              {% endfor %}
-            </select>
+          <fieldset class="theme-picker">
+            <legend class="theme-picker__legend">General theme · colors the whole app</legend>
+            {% for group in theme_groups %}
+              <div class="theme-picker__group mono">{{ group.name }}</div>
+              <div class="theme-picker__options">
+                {% for t in group.themes %}
+                  <label class="theme-picker__option" data-theme="{{ t.key }}" data-code-theme="{{ t.pair }}">
+                    <input type="radio" name="theme" value="{{ t.key }}" class="theme-picker__input"
+                           {% if profile_obj.theme == t.key %}checked{% endif %}>
+                    <span class="theme-picker__preview mono" aria-hidden="true"><span class="theme-picker__kw">def</span> <span class="theme-picker__fn">push</span><span class="theme-picker__punct">(</span><span class="theme-picker__self">self</span><span class="theme-picker__punct">,</span> x<span class="theme-picker__punct">):</span>
+    <span class="theme-picker__kw">return</span> <span class="theme-picker__bool">True</span>  <span class="theme-picker__comment"># ok</span></span>
+                    <span class="theme-picker__name">{{ t.label }}{% if t.key == profile_obj.DEFAULT_THEME %} <span class="theme-picker__default mono">default</span>{% endif %}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            {% endfor %}
+          </fieldset>
+          <p class="theme-picker__note">
+            Code editor theme:
+            <strong>{{ code_theme_label }}</strong>{% if profile_obj.follows_matching_code_theme %} (matching your general theme){% endif %}.
+            Change it from the palette button on the <a href="{% url 'tracer_editor' %}">Tracer</a>.
+          </p>
+          <div class="theme-picker__actions">
+            <button type="submit" name="change_theme" class="btn btn--primary btn--sm">Save theme</button>
+            <span class="theme-picker__status mono" id="theme-status" aria-live="polite"></span>
           </div>
-          <button type="submit" name="change_theme" class="btn btn--primary btn--sm">Save theme</button>
         </form>
       </div>
 
@@ -117,5 +135,22 @@
     </div>
   </div>
 </section>
+
+<script>
+/* Theme picker: picking a theme previews it on the whole page right away.
+   Saving stores it on the profile; leaving without saving keeps the old one. */
+(function () {
+  const root = document.documentElement;
+  const saved = root.getAttribute("data-theme");
+  const status = document.getElementById("theme-status");
+  document.querySelectorAll(".theme-picker__input").forEach(function (input) {
+    input.addEventListener("change", function () {
+      if (!input.checked) return;
+      root.setAttribute("data-theme", input.value);
+      status.textContent = input.value === saved ? "" : "previewing · save to keep it";
+    });
+  });
+})();
+</script>
 
 {% endblock %}

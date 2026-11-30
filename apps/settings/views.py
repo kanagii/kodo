@@ -6,6 +6,7 @@ from django.contrib.auth.forms import PasswordChangeForm
 from django.shortcuts import redirect, render
 from django.urls import reverse
 
+from apps.profile import themes
 from apps.profile.models import Profile
 
 from .forms import DeleteAccountForm, UsernameChangeForm
@@ -62,5 +63,7 @@ def account_settings(request):
         "username_form": username_form,
         "delete_form": delete_form,
         "profile_obj": profile_obj,
+        "theme_groups": themes.general_theme_groups(),
+        "code_theme_label": themes.CODE_LABELS[profile_obj.active_code_theme],
         "success": success,
     })

@@ -107,3 +107,126 @@
   border-color: var(--danger-soft);
 }
 .profile__card--danger h3 { color: var(--danger); }
+
+/* ==========================================================================
+   Theme picker (appearance card)
+   Each option carries data-theme="key", so it is drawn in that theme's
+   own colors straight from the theme blocks in shared/base.css.
+   ========================================================================== */
+
+.profile__card--wide { grid-column: 1 / -1; }
+
+.theme-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.theme-picker__legend {
+  padding: 0;
+  margin-bottom: 12px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.theme-picker__group {
+  margin: 14px 0 8px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  text-transform: lowercase;
+}
+
+.theme-picker__note {
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.theme-picker__note a { color: var(--accent); }
+
+.theme-picker__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.theme-picker__option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.theme-picker__option:hover { border-color: var(--text-faint); }
+
+.theme-picker__option:has(.theme-picker__input:checked) {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.theme-picker__option:has(.theme-picker__input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.theme-picker__input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.theme-picker__preview {
+  display: block;
+  padding: 10px 12px;
+  background: var(--cb-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow: hidden;
+  color: var(--cb-text);
+}
+
+.theme-picker__kw { color: var(--syn-keyword); }
+.theme-picker__fn { color: var(--syn-function); }
+.theme-picker__self { color: var(--syn-self); font-style: italic; }
+.theme-picker__punct { color: var(--syn-punct); }
+.theme-picker__bool { color: var(--syn-bool); font-weight: 600; }
+.theme-picker__comment { color: var(--syn-comment); font-style: italic; }
+
+.theme-picker__name {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.theme-picker__default {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.theme-picker__actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.theme-picker__status {
+  font-size: 12px;
+  color: var(--text-faint);
+}
