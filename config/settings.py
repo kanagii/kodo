@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "apps.profile",
     "apps.settings",
     "apps.tracer",
+    "apps.connections",
 ]
 
 MIDDLEWARE = [
@@ -66,6 +67,7 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
+                'apps.connections.context_processors.connection_requests',
             ],
         },
     },
