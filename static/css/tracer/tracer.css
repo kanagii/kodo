@@ -314,7 +314,7 @@
 }
 
 /* --- syntax highlighting overlay ------------------------------------------
-   The <pre> behind the textarea must match its font, size, line height,
+   The <pre> over the textarea must match its font, size, line height,
    padding and wrapping exactly, or the colors drift off the caret.
    -------------------------------------------------------------------------- */
 
@@ -332,12 +332,19 @@
   display: block;
 }
 
+/* Stacking, bottom to top: active-line band, textarea (caret and selection),
+   highlight <pre> (the visible colored text, click-through), line numbers.
+   The <pre> sits above the textarea so an opaque --cb-selection is painted
+   under the code instead of over it, keeping selected text readable. */
+.tracer-editor__highlight { z-index: 2; }
+
 /* line numbers stay on top so sideways-scrolled code slides under them */
-.tracer-editor__gutter { z-index: 2; }
+.tracer-editor__gutter { z-index: 3; }
 
 .tracer-editor__highlight {
   position: absolute;
   inset: 0;
+  background: transparent;
   margin: 0;
   padding: 14px 14px 14px 50px;
   font-family: var(--font-mono);
