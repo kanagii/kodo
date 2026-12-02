@@ -594,8 +594,9 @@
     enable(key);
     refreshGutter();
     textarea.scrollTop = 0;
-    textarea.focus();
     textarea.setSelectionRange(0, 0);
+    // preventScroll: don't jump the page down to the code box on pick
+    textarea.focus({ preventScroll: true });
   }
 
   resetButton.addEventListener("click", function () {
